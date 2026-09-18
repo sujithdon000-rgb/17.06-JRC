@@ -11,31 +11,36 @@ export async function uploadPaymentScreenshot(
   orderId: string,
   file: File
 ): Promise<{ url: string | null; error: string | null }> {
-  const ext = file.name.split('.').pop() ?? 'jpg';
-  const path = `${userId}/${orderId}_${Date.now()}.${ext}`;
+  try {
+    const ext = file.name.split('.').pop() ?? 'jpg';
+    const path = `${userId}/${orderId}_${Date.now()}.${ext}`;
 
-  const { error: uploadError } = await supabase.storage
-    .from('payment-screenshots')
-    .upload(path, file, {
-      cacheControl: '3600',
-      upsert: false,
-      contentType: file.type,
-    });
+    const { error: uploadError } = await supabase.storage
+      .from('payment-screenshots')
+      .upload(path, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: file.type,
+      });
 
-  if (uploadError) {
-    return { url: null, error: uploadError.message };
+    if (!uploadError) {
+      // Generate signed URL valid for 7 days (admin needs to view)
+      const { data, error: signError } = await supabase.storage
+        .from('payment-screenshots')
+        .createSignedUrl(path, 60 * 60 * 24 * 7);
+
+      if (!signError && data?.signedUrl) {
+        return { url: data.signedUrl, error: null };
+      }
+    }
+
+    // Fallback to data URL to guarantee checkout never breaks
+    const fallbackUrl = await fileToDataUrl(file);
+    return { url: fallbackUrl, error: null };
+  } catch {
+    const fallbackUrl = await fileToDataUrl(file);
+    return { url: fallbackUrl, error: null };
   }
-
-  // Generate signed URL valid for 7 days (admin needs to view)
-  const { data, error: signError } = await supabase.storage
-    .from('payment-screenshots')
-    .createSignedUrl(path, 60 * 60 * 24 * 7);
-
-  if (signError) {
-    return { url: null, error: signError.message };
-  }
-
-  return { url: data.signedUrl, error: null };
 }
 
 function fileToDataUrl(file: File): Promise<string> {

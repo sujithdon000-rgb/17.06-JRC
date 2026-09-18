@@ -1,39 +1,121 @@
 import { supabase } from './supabase';
-import type { User, Session } from '@supabase/supabase-js';
+import type { User as SupabaseUser, Session } from '@supabase/supabase-js';
+import {
+  cleanMobileNumber,
+  getFast2SmsApiKey,
+  sendFast2SmsOtp,
+} from './fast2sms';
+import { useStore } from '../store/useStore';
 
 // ============================================================
-// PHONE OTP AUTHENTICATION
+// PHONE OTP AUTHENTICATION (Fast2SMS Gateway + Supabase fallback)
 // ============================================================
 
 /**
- * Send OTP to phone number via Supabase (uses configured SMS provider)
- * Phone must be in E.164 format: +919876543210
+ * Send OTP to phone number via Fast2SMS Quick OTP route (DLT registration not required)
+ * Falls back to Supabase phone OTP if Fast2SMS key is not configured.
  */
 export async function sendPhoneOtp(phone: string): Promise<{ error: string | null }> {
-  const formattedPhone = phone.startsWith('+') ? phone : `+91${phone.replace(/\D/g, '')}`;
+  const cleanPhone = cleanMobileNumber(phone);
+  if (cleanPhone.length !== 10) {
+    return { error: 'Please enter a valid 10-digit Indian mobile number.' };
+  }
 
+  const fast2SmsKey = getFast2SmsApiKey();
+  if (fast2SmsKey) {
+    // Generate secure 6-digit OTP
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+
+    // Cache in sessionStorage with 5-minute expiry
+    try {
+      const payload = {
+        code: otpCode,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+        phone: cleanPhone,
+      };
+      sessionStorage.setItem(`jrc_otp_${cleanPhone}`, JSON.stringify(payload));
+    } catch (e) {
+      console.warn('Could not cache OTP in sessionStorage:', e);
+    }
+
+    // Dispatch OTP SMS via Fast2SMS Quick OTP route
+    const result = await sendFast2SmsOtp(cleanPhone, otpCode);
+    if (!result.success) {
+      // Clear cache on delivery failure
+      try {
+        sessionStorage.removeItem(`jrc_otp_${cleanPhone}`);
+      } catch {}
+      return { error: result.error || result.message || 'Failed to dispatch SMS via Fast2SMS.' };
+    }
+
+    return { error: null };
+  }
+
+  // Fallback: Supabase OTP
+  const formattedPhone = `+91${cleanPhone}`;
   const { error } = await supabase.auth.signInWithOtp({
     phone: formattedPhone,
   });
 
   if (error) {
-    return { error: error.message };
+    return {
+      error: 'Fast2SMS API key not set and Supabase SMS provider is not configured. Please add your Fast2SMS API Key in Admin Settings.',
+    };
   }
   return { error: null };
 }
 
 /**
- * Verify phone OTP entered by user
+ * Verify phone OTP entered by user (checks Fast2SMS cached OTP, or Supabase fallback)
  */
 export async function verifyPhoneOtp(
   phone: string,
   token: string
 ): Promise<{ session: Session | null; error: string | null }> {
-  const formattedPhone = phone.startsWith('+') ? phone : `+91${phone.replace(/\D/g, '')}`;
+  const cleanPhone = cleanMobileNumber(phone);
+  const trimmedToken = token.trim();
 
+  // 1. Check Fast2SMS OTP cache
+  try {
+    const cachedRaw = sessionStorage.getItem(`jrc_otp_${cleanPhone}`);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw);
+      if (Date.now() > cached.expiresAt) {
+        sessionStorage.removeItem(`jrc_otp_${cleanPhone}`);
+        return { session: null, error: 'OTP has expired. Please request a fresh OTP.' };
+      }
+
+      if (cached.code !== trimmedToken) {
+        return { session: null, error: 'Incorrect 6-digit OTP. Please check your SMS and try again.' };
+      }
+
+      // Valid OTP! Clear cache
+      sessionStorage.removeItem(`jrc_otp_${cleanPhone}`);
+
+      // Establish authenticated customer session in store
+      const existingUser = useStore.getState().user;
+      const userObj = {
+        id: existingUser?.id && !existingUser.id.startsWith('phone_') ? existingUser.id : `phone_${cleanPhone}`,
+        name: existingUser?.name && existingUser.name !== 'Customer' ? existingUser.name : `Customer (+91 ${cleanPhone})`,
+        email: existingUser?.email || '',
+        mobile: cleanPhone,
+        isVerified: true,
+        authType: 'otp-mobile' as const,
+        savedAddresses: existingUser?.savedAddresses || [],
+      };
+      useStore.getState().setUser(userObj);
+
+      return { session: null, error: null };
+    }
+  } catch (err) {
+    console.error('Error verifying cached OTP:', err);
+  }
+
+  // 2. Fallback to Supabase verifyOtp
+  const formattedPhone = `+91${cleanPhone}`;
   const { data, error } = await supabase.auth.verifyOtp({
     phone: formattedPhone,
-    token,
+    token: trimmedToken,
     type: 'sms',
   });
 
@@ -123,7 +205,7 @@ export async function getSession(): Promise<Session | null> {
 /**
  * Get current user
  */
-export async function getCurrentUser(): Promise<User | null> {
+export async function getCurrentUser(): Promise<SupabaseUser | null> {
   const { data } = await supabase.auth.getUser();
   return data.user ?? null;
 }
@@ -133,6 +215,7 @@ export async function getCurrentUser(): Promise<User | null> {
  */
 export async function signOut(): Promise<void> {
   await supabase.auth.signOut();
+  useStore.getState().logoutUser();
 }
 
 /**

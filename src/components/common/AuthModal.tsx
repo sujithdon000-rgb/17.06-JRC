@@ -29,7 +29,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     if (!isOpen) {
       setStep('input');
       setInputValue('');
-      setOtp(Array(authMethod === 'mobile' ? 6 : 8).fill(''));
+      setOtp(Array(6).fill(''));
       setError(null);
       setResendTimer(0);
     }
@@ -84,7 +84,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         setError(result.error);
       } else {
         setStep('otp');
-        setOtp(Array(authMethod === 'mobile' ? 6 : 8).fill(''));
+        setOtp(Array(6).fill(''));
         startResendTimer();
         setTimeout(() => inputRefs.current[0]?.focus(), 300);
       }
@@ -100,9 +100,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     e.preventDefault();
     setError(null);
     const token = otp.join('');
-    const requiredLength = authMethod === 'mobile' ? 6 : 8;
+    const requiredLength = 6;
     if (token.length < requiredLength) {
-      setError(`Please enter the complete ${requiredLength}-digit OTP.`);
+      setError(`Please enter the complete 6-digit OTP.`);
       return;
     }
 
@@ -161,7 +161,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
   const handleOtpPaste = (e: React.ClipboardEvent) => {
     e.preventDefault();
-    const expectedLength = authMethod === 'mobile' ? 6 : 8;
+    const expectedLength = 6;
     const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, expectedLength);
     if (pasted.length === expectedLength) {
       setOtp(pasted.split(''));
@@ -182,7 +182,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       if (result.error) {
         setError(result.error);
       } else {
-        setOtp(Array(authMethod === 'mobile' ? 6 : 8).fill(''));
+        setOtp(Array(6).fill(''));
         startResendTimer();
         inputRefs.current[0]?.focus();
       }
@@ -234,7 +234,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     <button
                       key={method}
                       type="button"
-                      onClick={() => { setAuthMethod(method); setInputValue(''); setError(null); setOtp(Array(method === 'mobile' ? 6 : 8).fill('')); }}
+                      onClick={() => { setAuthMethod(method); setInputValue(''); setError(null); setOtp(Array(6).fill('')); }}
                       className={`py-2.5 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition ${
                         authMethod === method
                           ? 'bg-[#111111] text-[#D4AF37] shadow-md'
@@ -371,7 +371,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                         onChange={(e) => handleOtpChange(i, e.target.value)}
                         onKeyDown={(e) => handleOtpKeyDown(i, e)}
                         onPaste={i === 0 ? handleOtpPaste : undefined}
-                        className={`bg-gray-50 border-2 border-[#D4AF37]/50 rounded-xl text-center font-bold font-mono focus:outline-none focus:border-[#D4AF37] focus:bg-white transition ${otp.length === 8 ? 'w-8 h-10 text-lg sm:w-10 sm:h-12' : 'w-12 h-12 text-xl sm:rounded-2xl'}`}
+                        className="w-11 h-12 sm:w-12 sm:h-14 bg-gray-50 border-2 border-[#D4AF37]/50 rounded-xl text-center font-bold font-mono text-xl focus:outline-none focus:border-[#D4AF37] focus:bg-white transition"
                       />
                     ))}
                   </div>
@@ -433,7 +433,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           {/* Footer */}
           <div className="bg-gray-50 px-8 py-4 text-[11px] text-center text-gray-500 border-t border-gray-100 flex items-center justify-center gap-2 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Secured by Supabase Auth — Phone OTP & OAuth2</span>
+            <span>Fast2SMS OTP & Google OAuth Secured</span>
           </div>
 
         </motion.div>

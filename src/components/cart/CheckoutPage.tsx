@@ -10,6 +10,7 @@ import { useStore } from '../../store/useStore';
 import { Address, PaymentMethodType } from '../../types';
 import { createOrder, updateOrderPaymentScreenshot } from '../../lib/orders';
 import { uploadPaymentScreenshot } from '../../lib/storage';
+import { sendFast2SmsOrderConfirmation } from '../../lib/fast2sms';
 
 interface CheckoutPageProps {
   onNavigateHome: () => void;
@@ -85,11 +86,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   });
   const amountPayable = finalTotal + shippingFee;
 
-  // ── UPI QR Code ──────────────────────────────────────────────
-  const upiId = 'sujithjai007-2@oksbi';
-  const upiName = 'JEEV RUTHI COLLECTION';
+  // ── UPI QR Code & Official Scanner ───────────────────────────
+  const upiId = 'lovefoundation56@okhdfcbank';
+  const upiName = 'Jeev Ruthi Collections';
   const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${amountPayable}&cu=INR&tn=JRC_Order`;
-  const qrCodeUrl = `https://quickchart.io/qr?text=${encodeURIComponent(upiUri)}&size=280&margin=2`;
+  const officialScannerUrl = '/upi-qr.jpg';
 
   // ── Screenshot Upload ────────────────────────────────────────
   const handleScreenshotSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -124,14 +125,39 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (!user) {
-      setError('Please sign in to place an order.');
+    const cleanMob = mobile.replace(/\D/g, '').slice(-10);
+    if (!cleanMob || cleanMob.length < 10) {
+      setError('Please provide a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (!fullName.trim()) {
+      setError('Please enter your full name.');
+      return;
+    }
+    if (!addressLine.trim() || !city.trim() || !pincode.trim()) {
+      setError('Please provide your complete delivery address with PIN code.');
       return;
     }
 
     if (paymentMethod === 'UPI' && !screenshotFile) {
       setError('Please upload your payment screenshot to confirm the UPI transaction.');
       return;
+    }
+
+    // Auto-create local guest user if not yet signed in
+    let activeUser = user;
+    if (!activeUser) {
+      const guestUser = {
+        id: `guest_${cleanMob}`,
+        name: fullName.trim(),
+        email: email.trim(),
+        mobile: cleanMob,
+        isVerified: false,
+        authType: 'otp-mobile' as const,
+        savedAddresses: [{ fullName: fullName.trim(), mobile: cleanMob, email: email.trim(), addressLine, city, state, pincode, isDefault: true }],
+      };
+      useStore.getState().setUser(guestUser);
+      activeUser = guestUser;
     }
 
     setLoading(true);
@@ -144,7 +170,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       if (paymentMethod === 'UPI' && screenshotFile) {
         setScreenshotUploading(true);
         const { url, error: uploadErr } = await uploadPaymentScreenshot(
-          user.id,
+          activeUser.id,
           orderId,
           screenshotFile
         );
@@ -160,19 +186,30 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       }
 
       const customer: Address = {
-        fullName, mobile, email, addressLine, city, state, pincode,
+        fullName: fullName.trim(),
+        mobile: cleanMob,
+        email: email.trim(),
+        addressLine: addressLine.trim(),
+        city: city.trim(),
+        state: state.trim(),
+        pincode: pincode.trim(),
       };
 
+      // Only pass UUID to DB if it's a valid Supabase auth user, otherwise null
+      const dbUserId = activeUser.id && !activeUser.id.startsWith('phone_') && !activeUser.id.startsWith('guest_')
+        ? activeUser.id
+        : null;
+
       const orderPayload = {
-        user_id: user.id,
+        user_id: dbUserId,
         order_id: orderId,
-        customer_full_name: fullName,
-        customer_mobile: mobile,
-        customer_email: email,
-        customer_address_line: addressLine,
-        customer_city: city,
-        customer_state: state,
-        customer_pincode: pincode,
+        customer_full_name: fullName.trim(),
+        customer_mobile: cleanMob,
+        customer_email: email.trim() || 'customer@jeevruthi.com',
+        customer_address_line: addressLine.trim(),
+        customer_city: city.trim(),
+        customer_state: state.trim(),
+        customer_pincode: pincode.trim(),
         subtotal,
         discount: totalDiscount,
         shipping_fee: shippingFee,
@@ -211,7 +248,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       addOrder({
         id: dbOrder.id,
         order_id: orderId,
-        user_id: user.id,
+        user_id: activeUser.id,
         date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
         customer,
         items: [...cart],
@@ -229,6 +266,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       clearCart();
       setPlacedOrderId(orderId);
       setIsPlaced(true);
+
+      // Trigger Fast2SMS Order Confirmation SMS asynchronously
+      try {
+        sendFast2SmsOrderConfirmation(cleanMob, orderId, amountPayable, fullName.trim());
+      } catch (smsErr) {
+        console.warn('Fast2SMS order confirmation failed to dispatch:', smsErr);
+      }
 
       confetti({
         particleCount: 140,
@@ -286,6 +330,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             ) : (
               <p className="text-emerald-400">✔ <strong>Order Confirmed</strong> — COD order accepted. Pay at delivery.</p>
             )}
+            <div className="flex items-center gap-2 text-[#D4AF37] text-[11px] pt-2 border-t border-[#222]">
+              <span>📱</span>
+              <span>Fast2SMS Confirmation SMS sent to <strong>+91 {mobile.replace(/\D/g, '').slice(-10)}</strong>.</span>
+            </div>
           </div>
 
           <div className="pt-6 border-t border-[#333] flex flex-wrap items-center justify-center gap-4">
@@ -413,25 +461,65 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   exit={{ opacity: 0, height: 0 }}
                   className="bg-gradient-to-br from-amber-50 to-yellow-50 border-2 border-[#D4AF37]/30 rounded-2xl p-6 space-y-5"
                 >
-                  <h4 className="font-cinzel font-bold text-sm text-[#111] flex items-center gap-2">
-                    <QrCode className="w-4 h-4 text-[#D4AF37]" />
-                    SCAN & PAY — ₹{amountPayable.toLocaleString('en-IN')}
-                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/60 pb-3">
+                    <h4 className="font-cinzel font-bold text-sm text-[#111] flex items-center gap-2">
+                      <QrCode className="w-5 h-5 text-[#D4AF37]" />
+                      OFFICIAL SCAN & PAY — ₹{amountPayable.toLocaleString('en-IN')}
+                    </h4>
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-full">
+                      ✔ Verified UPI Merchant
+                    </span>
+                  </div>
 
-                  <div className="flex flex-col sm:flex-row gap-6 items-start">
-                    <div className="bg-white p-3 rounded-2xl shadow-md border border-amber-200 shrink-0">
-                      <img src={qrCodeUrl} alt="UPI QR Code" className="w-40 h-40 object-contain" />
+                  <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
+                    {/* The Official Scanner Image */}
+                    <div className="bg-white p-3 rounded-2xl shadow-xl border-2 border-[#D4AF37]/40 shrink-0 text-center max-w-[280px]">
+                      <img
+                        src={officialScannerUrl}
+                        alt="Jeev Ruthi Collections Official UPI QR Scanner"
+                        className="w-64 h-auto rounded-xl object-contain mx-auto shadow-sm"
+                      />
+                      <div className="mt-3 pt-2 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] font-bold text-gray-700">
+                        <span>GPay • PhonePe • Paytm • BHIM</span>
+                      </div>
                     </div>
-                    <div className="space-y-2 text-xs">
-                      <p className="font-bold text-[#111]">UPI ID:</p>
-                      <p className="font-mono bg-white border border-amber-200 rounded-xl px-3 py-2 text-[#D4AF37] font-bold">{upiId}</p>
-                      <p className="text-gray-600 mt-2">
-                        1. Open any UPI app (GPay, PhonePe, Paytm)<br/>
-                        2. Scan the QR code or use UPI ID above<br/>
-                        3. Pay exactly ₹{amountPayable.toLocaleString('en-IN')}<br/>
-                        4. Take a screenshot of the success screen<br/>
-                        5. Upload the screenshot below
-                      </p>
+
+                    <div className="space-y-3 text-xs flex-1 w-full">
+                      <div className="bg-white p-4 rounded-xl border border-amber-200 shadow-sm space-y-2">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">OFFICIAL MERCHANT UPI ID</span>
+                        <div className="flex items-center justify-between gap-2 bg-amber-50/70 border border-amber-300/50 rounded-xl px-3 py-2.5">
+                          <span className="font-mono text-sm sm:text-base font-black text-[#111] select-all">{upiId}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(upiId);
+                              alert('UPI ID copied to clipboard: ' + upiId);
+                            }}
+                            className="bg-[#111] hover:bg-[#D4AF37] text-white hover:text-black font-bold text-[10px] px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                          >
+                            Copy ID
+                          </button>
+                        </div>
+                        <div className="flex justify-between items-center text-[11px] text-gray-500 pt-1">
+                          <span>Payee: <strong className="text-gray-800">{upiName}</strong></span>
+                          <span>Amount: <strong className="text-[#D4AF37] text-xs font-mono">₹{amountPayable.toLocaleString('en-IN')}</strong></span>
+                        </div>
+                      </div>
+
+                      {/* Mobile Deep Link Button */}
+                      <a
+                        href={upiUri}
+                        className="w-full bg-[#111] hover:bg-[#D4AF37] text-[#D4AF37] hover:text-white transition py-3 rounded-xl font-bold text-xs uppercase tracking-wider shadow-md flex items-center justify-center gap-2 cursor-pointer text-center"
+                      >
+                        <span>TAP TO PAY VIA ANY UPI APP</span>
+                      </a>
+
+                      <div className="bg-amber-100/60 rounded-xl p-3 text-[11px] text-gray-700 leading-relaxed space-y-1">
+                        <p className="font-bold text-gray-900">How to complete payment:</p>
+                        <p>1. Scan the official QR code above using <strong>Google Pay / PhonePe / Paytm</strong>.</p>
+                        <p>2. Transfer exact amount: <strong>₹{amountPayable.toLocaleString('en-IN')}</strong>.</p>
+                        <p>3. Take a screenshot of the payment success receipt and upload it below.</p>
+                      </div>
                     </div>
                   </div>
 

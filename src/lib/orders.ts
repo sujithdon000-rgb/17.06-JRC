@@ -35,7 +35,7 @@ export interface OrderItemPayload {
 }
 
 export interface CreateOrderPayload {
-  user_id: string;
+  user_id?: string | null;
   order_id: string;
   customer_full_name: string;
   customer_mobile: string;
@@ -95,15 +95,24 @@ export async function createOrder(payload: CreateOrderPayload) {
 // ============================================================
 // FETCH USER ORDERS
 // ============================================================
-export async function fetchUserOrders(userId: string) {
-  const { data, error } = await supabase
+export async function fetchUserOrders(userId?: string, mobile?: string) {
+  let query = supabase
     .from('orders')
     .select(`
       *,
       order_items (*)
-    `)
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+    `);
+
+  if (userId && !userId.startsWith('phone_') && !userId.startsWith('guest_')) {
+    query = query.eq('user_id', userId);
+  } else if (mobile) {
+    const clean = mobile.replace(/\D/g, '').slice(-10);
+    query = query.eq('customer_mobile', clean);
+  } else {
+    return [];
+  }
+
+  const { data, error } = await query.order('created_at', { ascending: false });
 
   if (error) {
     console.error('Failed to fetch user orders:', error);

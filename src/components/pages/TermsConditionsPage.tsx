@@ -38,7 +38,7 @@ export const TermsConditionsPage: React.FC<TermsConditionsPageProps> = ({ onBack
             <div>
               <h3 className="font-cinzel font-bold text-base text-[#111]">SOVEREIGN ACCEPTANCE OF TERMS</h3>
               <p className="mt-2 text-xs text-gray-600">
-                Welcome to JEEV RUTHI COLLECTION. By accessing our Next.js 15+ premium eCommerce interface, authenticating via OTP, or placing orders via our dynamic UPI QR code (`sujithjai007-2@oksbi`), you irrevocably consent to the terms, rules, and conditions outlined within this digital legal covenant.
+                Welcome to JEEV RUTHI COLLECTION. By accessing our Next.js 15+ premium eCommerce interface, authenticating via OTP, or placing orders via our dynamic UPI QR code (`lovefoundation56@okhdfcbank`), you irrevocably consent to the terms, rules, and conditions outlined within this digital legal covenant.
               </p>
             </div>
           </div>

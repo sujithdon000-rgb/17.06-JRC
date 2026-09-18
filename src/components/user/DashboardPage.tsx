@@ -878,7 +878,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onSelectProduct, o
                 </div>
                 <div className="text-right">
                   <span className="font-cinzel font-bold text-gray-400 block uppercase">Showroom Signature:</span>
-                  <p className="mt-1 font-mono">UPI ID: sujithjai007-2@oksbi</p>
+                  <p className="mt-1 font-mono">UPI ID: lovefoundation56@okhdfcbank</p>
                   <p>GSTIN: 07AAACJ2026R1ZK</p>
                 </div>
               </div>

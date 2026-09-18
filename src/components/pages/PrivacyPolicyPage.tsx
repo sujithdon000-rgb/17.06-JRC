@@ -55,7 +55,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({ onBack }) 
               </div>
               <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200 space-y-1">
                 <span className="font-bold text-gray-900 block font-cinzel">PAYMENT ARCHITECTURE</span>
-                <p className="text-xs text-gray-600">Dynamic UPI tokens (`sujithjai007-2@oksbi`) and Razorpay OAuth signatures tokenized safely.</p>
+                <p className="text-xs text-gray-600">Dynamic UPI tokens (`lovefoundation56@okhdfcbank`) and Razorpay OAuth signatures tokenized safely.</p>
               </div>
             </div>
           </div>
