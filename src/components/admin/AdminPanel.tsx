@@ -181,7 +181,6 @@ export const AdminPanel: React.FC = () => {
   const [prodDescription, setProdDescription] = useState('');
   const [prodMrp, setProdMrp] = useState(24999);
   const [prodOffer, setProdOffer] = useState(18499);
-  const [prodStock, setProdStock] = useState(12);
   const [prodShippingFee, setProdShippingFee] = useState(0);
   const [prodSizeStocks, setProdSizeStocks] = useState<Record<string, number>>({});
   const [prodImages, setProdImages] = useState<string[]>([]);
@@ -334,7 +333,6 @@ export const AdminPanel: React.FC = () => {
     setProdDescription(p.description);
     setProdMrp(p.mrp_price);
     setProdOffer(p.offer_price);
-    setProdStock(p.stock);
     setProdShippingFee(p.shipping_fee || 0);
     const initialSizeStocks: Record<string, number> = {};
     if (p.size_stocks && Object.keys(p.size_stocks).length > 0) {
@@ -367,7 +365,6 @@ export const AdminPanel: React.FC = () => {
     setProdDescription('An exquisite creation reflecting deep royal heritage and fine fabric purity.');
     setProdMrp(19999);
     setProdOffer(14999);
-    setProdStock(10);
     setProdShippingFee(0);
     setProdSizeStocks({ 'Free Size': 10 });
     setProdImages(['https://images.unsplash.com/photo-1610030469983-98e550d6193c?q=80&w=800&auto=format&fit=crop']);

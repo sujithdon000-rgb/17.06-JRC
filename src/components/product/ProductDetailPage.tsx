@@ -100,8 +100,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     .filter(p => p.id !== product.id && (p.category === product.category || p.subcategory === product.subcategory))
     .slice(0, 4);
 
-  const activeColorVariant = product.colorVariants?.find(cv => cv.name === selectedColor);
-
   return (
     <div className="bg-[#FCFCFC] text-[#111111] min-h-screen font-sans pb-32">
       
