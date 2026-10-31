@@ -15,7 +15,7 @@ import { useStore } from '../store/useStore';
  * Send OTP to phone number via Fast2SMS Quick OTP route (DLT registration not required)
  * Falls back to Supabase phone OTP if Fast2SMS key is not configured.
  */
-export async function sendPhoneOtp(phone: string): Promise<{ error: string | null }> {
+export async function sendPhoneOtp(phone: string): Promise<{ error: string | null; devOtp?: string }> {
   const cleanPhone = cleanMobileNumber(phone);
   if (cleanPhone.length !== 10) {
     return { error: 'Please enter a valid 10-digit Indian mobile number.' };
@@ -41,6 +41,10 @@ export async function sendPhoneOtp(phone: string): Promise<{ error: string | nul
     // Dispatch OTP SMS via Fast2SMS Quick OTP route
     const result = await sendFast2SmsOtp(cleanPhone, otpCode);
     if (!result.success) {
+      if (result.error === 'WEBSITE_VERIFICATION_REQUIRED' || (result.message && result.message.includes('website verification'))) {
+        console.warn(`%c🔑 [Fast2SMS Test OTP] Verification required on fast2sms.com. Test OTP is: ${otpCode}`, 'color: #D4AF37; font-weight: bold; font-size: 14px;');
+        return { error: null, devOtp: otpCode };
+      }
       // Clear cache on delivery failure
       try {
         sessionStorage.removeItem(`jrc_otp_${cleanPhone}`);

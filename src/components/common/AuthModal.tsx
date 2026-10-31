@@ -22,6 +22,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(0);
+  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -32,6 +33,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       setOtp(Array(6).fill(''));
       setError(null);
       setResendTimer(0);
+      setDevOtpHint(null);
     }
   }, [isOpen, authMethod]);
 
@@ -62,7 +64,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
     setLoading(true);
     try {
-      let result: { error: string | null };
+      let result: { error: string | null; devOtp?: string };
       if (authMethod === 'mobile') {
         const phone = inputValue.replace(/\D/g, '');
         if (phone.length < 10) {
@@ -83,6 +85,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       if (result.error) {
         setError(result.error);
       } else {
+        setDevOtpHint(result.devOtp || null);
         setStep('otp');
         setOtp(Array(6).fill(''));
         startResendTimer();
@@ -173,7 +176,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setError(null);
     setLoading(true);
     try {
-      let result: { error: string | null };
+      let result: { error: string | null; devOtp?: string };
       if (authMethod === 'mobile') {
         result = await sendPhoneOtp(inputValue);
       } else {
@@ -358,6 +361,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 </div>
 
                 <form onSubmit={handleVerifyOtp} className="space-y-5">
+                  {devOtpHint && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-xs text-amber-950 mb-3 space-y-1">
+                      <p className="font-bold text-amber-900 text-center">⚠️ Fast2SMS Website Verification Pending</p>
+                      <p className="text-[11px] text-gray-600 text-center">
+                        Fast2SMS requires 1-time KYC to send live SMS. For instant testing, your OTP is:
+                      </p>
+                      <div className="flex items-center justify-between bg-white border border-amber-200 rounded-xl px-3 py-1.5 mt-1">
+                        <span className="font-mono font-black text-sm tracking-widest text-black">{devOtpHint}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtp(devOtpHint.split(''));
+                          }}
+                          className="bg-[#111] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-black font-bold text-[10px] px-2.5 py-1 rounded-lg transition cursor-pointer"
+                        >
+                          Auto-fill OTP
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {/* OTP inputs */}
                   <div className="flex justify-center gap-1.5 sm:gap-2">
                     {otp.map((digit, i) => (

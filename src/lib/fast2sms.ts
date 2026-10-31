@@ -131,7 +131,7 @@ export async function sendFast2SmsOtp(
       return {
         success: false,
         message: errMsg,
-        error: errMsg,
+        error: (data.status_code === 996 || errMsg.toLowerCase().includes('website verification')) ? 'WEBSITE_VERIFICATION_REQUIRED' : errMsg,
       };
     }
   } catch (err: any) {
@@ -270,7 +270,7 @@ export async function testFast2SmsApi(apiKey: string): Promise<{ success: boolea
     if (data.return && data.wallet !== undefined) {
       return {
         success: true,
-        message: `Fast2SMS Connected! Live Wallet Balance: ₹${Number(data.wallet).toFixed(2)}`,
+        message: `Fast2SMS Connected! Live Wallet Balance: ₹${Number(data.wallet).toFixed(2)}. (Ensure 1-time Website Verification / Aadhaar KYC is done on fast2sms.com)`,
         balance: Number(data.wallet),
       };
     }

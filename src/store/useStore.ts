@@ -299,6 +299,7 @@ export const useStore = create<StoreState>()(
         wishlist: state.wishlist,
         filters: state.filters,
         isAdminAuth: state.isAdminAuth,
+        user: state.user,
         // Do NOT persist: session, user, orders, notifications
         // These are always fetched fresh from Supabase on mount
       }),
