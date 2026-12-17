@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle, ShieldCheck, QrCode, CreditCard, Banknote,
@@ -8,9 +8,16 @@ import {
 import confetti from 'canvas-confetti';
 import { useStore } from '../../store/useStore';
 import { Address, PaymentMethodType } from '../../types';
-import { createOrder, updateOrderPaymentScreenshot } from '../../lib/orders';
+import { createOrder } from '../../lib/orders';
 import { uploadPaymentScreenshot } from '../../lib/storage';
-import { sendFast2SmsOrderConfirmation } from '../../lib/fast2sms';
+import { sendFast2SmsOrderConfirmation, sendFast2SmsOwnerOrderAlert } from '../../lib/fast2sms';
+import {
+  fetchStorePaymentConfig,
+  getLocalStorePaymentConfig,
+  openRazorpayCheckout,
+  validateRazorpayKeyId,
+  type StorePaymentConfig,
+} from '../../lib/razorpay';
 
 interface CheckoutPageProps {
   onNavigateHome: () => void;
@@ -36,8 +43,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   // Order state
   const [isPlaced, setIsPlaced] = useState(false);
   const [placedOrderId, setPlacedOrderId] = useState('');
+  const [placedPaymentId, setPlacedPaymentId] = useState('');
+  const [smsConfirmationSent, setSmsConfirmationSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Store payment / Razorpay config
+  const [paymentConfig, setPaymentConfig] = useState<StorePaymentConfig>(getLocalStorePaymentConfig);
+
+  useEffect(() => {
+    fetchStorePaymentConfig().then(setPaymentConfig).catch(() => {});
+  }, []);
 
   // Screenshot upload state
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
@@ -144,6 +160,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       return;
     }
 
+    const rzpCheck = validateRazorpayKeyId(paymentConfig.razorpayKeyId);
+    if (paymentMethod === 'Razorpay' && (!paymentConfig.razorpayEnabled || !rzpCheck.valid)) {
+      setError('Razorpay online payment is not configured yet. Please select UPI / QR Pay or Cash on Delivery, or configure Razorpay API Key in Admin Panel.');
+      return;
+    }
+
     // Auto-create local guest user if not yet signed in
     let activeUser = user;
     if (!activeUser) {
@@ -163,7 +185,33 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     setLoading(true);
 
     try {
-      const orderId = `JRC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const orderId = `JRC-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+
+      // Handle Razorpay Online Payment first (before committing order)
+      let razorpayPaymentId: string | undefined;
+      if (paymentMethod === 'Razorpay') {
+        try {
+          const rzpRes = await openRazorpayCheckout({
+            keyId: paymentConfig.razorpayKeyId,
+            amountInRupees: amountPayable,
+            orderRef: orderId,
+            merchantName: paymentConfig.merchantName,
+            customerName: fullName.trim(),
+            customerEmail: email.trim() || 'customer@jeevruthi.com',
+            customerMobile: cleanMob,
+            description: `Order ${orderId} (${cart.length} items)`,
+          });
+          razorpayPaymentId = rzpRes.razorpay_payment_id;
+        } catch (rzpErr: any) {
+          if (rzpErr?.message === 'PAYMENT_CANCELLED') {
+            setError('Payment window was closed before completion. Your order was not placed.');
+          } else {
+            setError(rzpErr?.message || 'Razorpay payment failed. Please try again or choose UPI/COD.');
+          }
+          setLoading(false);
+          return;
+        }
+      }
 
       // Upload screenshot first if UPI
       let screenshotUrl: string | undefined;
@@ -200,6 +248,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         ? activeUser.id
         : null;
 
+      const resolvedPaymentStatus =
+        paymentMethod === 'COD'
+          ? 'Pending COD'
+          : paymentMethod === 'Razorpay'
+            ? 'Paid'
+            : 'Pending Verification';
+
+      const resolvedOrderStatus =
+        paymentMethod === 'UPI' ? 'Payment Verification Pending' : 'Order Confirmed';
+
       const orderPayload = {
         user_id: dbUserId,
         order_id: orderId,
@@ -215,13 +273,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         shipping_fee: shippingFee,
         total_amount: amountPayable,
         payment_method: paymentMethod,
-        payment_status: (
-          paymentMethod === 'COD' ? 'Pending COD' :
-          paymentMethod === 'UPI' ? 'Pending Verification' : 'Pending'
-        ) as any,
-        order_status: (
-          paymentMethod === 'COD' ? 'Order Confirmed' : 'Payment Verification Pending'
-        ) as any,
+        payment_status: resolvedPaymentStatus as any,
+        payment_screenshot_url: screenshotUrl,
+        upi_transaction_id: razorpayPaymentId,
+        order_status: resolvedOrderStatus as any,
         order_notes: orderNotes || undefined,
         items: cart.map(item => ({
           product_id: item.product.id,
@@ -239,11 +294,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
       const dbOrder = await createOrder(orderPayload);
 
-      // If screenshot uploaded, attach URL to order
-      if (screenshotUrl && dbOrder) {
-        await updateOrderPaymentScreenshot(dbOrder.id, screenshotUrl);
-      }
-
       // Update local store
       addOrder({
         id: dbOrder.id,
@@ -257,21 +307,36 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         discount: totalDiscount,
         shippingFee,
         paymentMethod,
-        paymentStatus: paymentMethod === 'COD' ? 'Pending COD' : 'Pending Verification',
+        paymentStatus: resolvedPaymentStatus as any,
         paymentScreenshotUrl: screenshotUrl,
-        orderStatus: paymentMethod === 'COD' ? 'Order Confirmed' : 'Payment Verification Pending',
+        upiTransactionId: razorpayPaymentId,
+        orderStatus: resolvedOrderStatus as any,
         orderNotes: orderNotes || undefined,
       });
 
       clearCart();
       setPlacedOrderId(orderId);
+      setPlacedPaymentId(razorpayPaymentId || '');
       setIsPlaced(true);
 
-      // Trigger Fast2SMS Order Confirmation SMS asynchronously
+      // Trigger Fast2SMS Order Confirmation SMS & optional Owner Alert SMS
       try {
-        sendFast2SmsOrderConfirmation(cleanMob, orderId, amountPayable, fullName.trim());
+        const smsRes = await sendFast2SmsOrderConfirmation(cleanMob, orderId, amountPayable, fullName.trim());
+        setSmsConfirmationSent(Boolean(smsRes?.success));
       } catch (smsErr) {
         console.warn('Fast2SMS order confirmation failed to dispatch:', smsErr);
+        setSmsConfirmationSent(false);
+      }
+
+      if (paymentConfig.ownerAlertMobile) {
+        sendFast2SmsOwnerOrderAlert(
+          paymentConfig.ownerAlertMobile,
+          orderId,
+          amountPayable,
+          fullName.trim(),
+          cleanMob,
+          paymentMethod
+        ).catch(() => {});
       }
 
       confetti({
@@ -324,15 +389,28 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             </div>
             {paymentMethod === 'UPI' ? (
               <>
-                <p className="text-yellow-300">⏳ <strong>Order Successful But Payment Verification Pending</strong> — Admin is reviewing your payment screenshot. Please check back in 1 hour.</p>
+                <p className="text-yellow-300">⏳ <strong>Order Successful — Payment Verification Pending</strong> — Admin is reviewing your payment screenshot. Please check back shortly.</p>
                 <p className="text-gray-400 text-[11px]">You will be notified once your payment is verified and the order is confirmed.</p>
+              </>
+            ) : paymentMethod === 'Razorpay' ? (
+              <>
+                <p className="text-emerald-400">✔ <strong>Paid via Razorpay — Order Confirmed</strong></p>
+                {placedPaymentId && (
+                  <p className="text-gray-300 font-mono text-[11px]">
+                    Razorpay Payment ID: <strong className="text-[#D4AF37]">{placedPaymentId}</strong>
+                  </p>
+                )}
               </>
             ) : (
               <p className="text-emerald-400">✔ <strong>Order Confirmed</strong> — COD order accepted. Pay at delivery.</p>
             )}
             <div className="flex items-center gap-2 text-[#D4AF37] text-[11px] pt-2 border-t border-[#222]">
               <span>📱</span>
-              <span>Fast2SMS Confirmation SMS sent to <strong>+91 {mobile.replace(/\D/g, '').slice(-10)}</strong>.</span>
+              <span>
+                {smsConfirmationSent
+                  ? <>Fast2SMS Confirmation SMS sent to <strong>+91 {mobile.replace(/\D/g, '').slice(-10)}</strong>.</>
+                  : <>Order saved securely under <strong>+91 {mobile.replace(/\D/g, '').slice(-10)}</strong>. Track anytime in your dashboard.</>}
+              </span>
             </div>
           </div>
 
@@ -430,7 +508,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 {([
                   { value: 'UPI', label: 'UPI / QR Pay', icon: <QrCode className="w-5 h-5" />, desc: 'Scan & Pay via any UPI app' },
                   { value: 'COD', label: 'Cash on Delivery', icon: <Banknote className="w-5 h-5" />, desc: 'Pay when order arrives' },
-                  { value: 'Razorpay', label: 'Card / Net Banking', icon: <CreditCard className="w-5 h-5" />, desc: 'Secure online payment' },
+                  { value: 'Razorpay', label: 'Razorpay (Card / UPI)', icon: <CreditCard className="w-5 h-5" />, desc: 'Cards, UPI, NetBanking & Wallets' },
                 ] as const).map(({ value, label, icon, desc }) => (
                   <button
                     key={value}
@@ -451,6 +529,42 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Razorpay Info Section */}
+            <AnimatePresence>
+              {paymentMethod === 'Razorpay' && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="bg-gradient-to-br from-slate-900 to-[#111] text-white border-2 border-[#D4AF37]/40 rounded-2xl p-6 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                    <h4 className="font-cinzel font-bold text-sm text-[#D4AF37] flex items-center gap-2">
+                      <CreditCard className="w-5 h-5" />
+                      RAZORPAY SECURE CHECKOUT — ₹{amountPayable.toLocaleString('en-IN')}
+                    </h4>
+                    {validateRazorpayKeyId(paymentConfig.razorpayKeyId).valid && paymentConfig.razorpayEnabled ? (
+                      <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+                        {validateRazorpayKeyId(paymentConfig.razorpayKeyId).mode === 'test' ? '● Test Mode Active' : '✔ Live Gateway Ready'}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-bold text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2.5 py-1 rounded-full">
+                        ⚠ Key Required in Admin Panel
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-300 leading-relaxed">
+                    Clicking <strong>PAY & PLACE ORDER</strong> below opens the encrypted Razorpay gateway supporting <strong>Credit/Debit Cards, Google Pay / PhonePe UPI, NetBanking, and Wallets</strong>.
+                  </p>
+                  {(!paymentConfig.razorpayEnabled || !validateRazorpayKeyId(paymentConfig.razorpayKeyId).valid) && (
+                    <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl p-3 text-[11px] text-amber-200">
+                      Store owner: please paste your Razorpay API Key ID inside <strong>Admin Panel → Razorpay Gateway</strong> to activate online card/netbanking payments. Meanwhile, customers can pay via <strong>UPI / QR Pay</strong> or <strong>Cash on Delivery</strong>.
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* UPI QR Section */}
             <AnimatePresence>
@@ -598,9 +712,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               className="w-full bg-[#111111] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-white transition duration-300 py-4 rounded-2xl font-cinzel font-bold text-sm tracking-widest shadow-lg flex items-center justify-center gap-3 group cursor-pointer disabled:opacity-60"
             >
               {loading || screenshotUploading ? (
-                <><RefreshCw className="w-5 h-5 animate-spin" /><span>{screenshotUploading ? 'UPLOADING SCREENSHOT...' : 'PLACING ORDER...'}</span></>
+                <><RefreshCw className="w-5 h-5 animate-spin" /><span>{screenshotUploading ? 'UPLOADING SCREENSHOT...' : paymentMethod === 'Razorpay' ? 'OPENING RAZORPAY...' : 'PLACING ORDER...'}</span></>
               ) : (
-                <><ShieldCheck className="w-5 h-5" /><span>CONFIRM & PLACE ORDER</span><ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" /></>
+                <><ShieldCheck className="w-5 h-5" /><span>{paymentMethod === 'Razorpay' ? `PAY ₹${amountPayable.toLocaleString('en-IN')} & PLACE ORDER` : 'CONFIRM & PLACE ORDER'}</span><ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" /></>
               )}
             </button>
           </div>

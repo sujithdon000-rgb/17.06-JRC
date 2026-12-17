@@ -134,6 +134,7 @@ export interface Order {
   paymentMethod: PaymentMethodType;
   paymentStatus: PaymentStatusType;
   paymentScreenshotUrl?: string;
+  upiTransactionId?: string;
 
   // Status
   orderStatus: OrderStatusType;

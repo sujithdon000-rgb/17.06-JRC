@@ -254,6 +254,53 @@ export async function sendFast2SmsOrderStatusUpdate(
 }
 
 /**
+ * Send New Order Alert SMS to Store Owner via Fast2SMS Quick Route
+ */
+export async function sendFast2SmsOwnerOrderAlert(
+  ownerPhone: string,
+  orderId: string,
+  amount: number,
+  customerName: string,
+  customerPhone: string,
+  paymentMethod: string
+): Promise<{ success: boolean; message?: string }> {
+  const apiKey = getFast2SmsApiKey();
+  if (!apiKey) {
+    return { success: false, message: 'Fast2SMS API Key missing' };
+  }
+
+  const cleanOwner = cleanMobileNumber(ownerPhone);
+  if (cleanOwner.length !== 10) {
+    return { success: false, message: 'Invalid owner mobile number' };
+  }
+
+  const messageText = `NEW ORDER ${orderId}! Amount: Rs.${Math.round(amount)} (${paymentMethod}) from ${customerName || 'Customer'} (+91 ${cleanMobileNumber(customerPhone)}). Check Admin Panel now. - JRC`;
+
+  try {
+    const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+      method: 'POST',
+      headers: {
+        authorization: apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        route: 'q',
+        message: messageText,
+        language: 'english',
+        flash: 0,
+        numbers: cleanOwner,
+      }),
+    });
+
+    const data = await res.json();
+    return { success: !!data.return, message: Array.isArray(data.message) ? data.message.join(', ') : data.message };
+  } catch (err: any) {
+    console.warn('Fast2SMS owner alert SMS failed:', err);
+    return { success: false, message: err?.message };
+  }
+}
+
+/**
  * Test Fast2SMS API Key validity and fetch balance
  */
 export async function testFast2SmsApi(apiKey: string): Promise<{ success: boolean; message: string; balance?: number }> {

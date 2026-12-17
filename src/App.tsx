@@ -7,7 +7,17 @@ import { supabase } from './lib/supabase';
 import { checkIsAdmin, getUserProfile } from './lib/auth';
 import { fetchProducts, fetchAllColorVariants } from './lib/products';
 import { fetchHomepageBanners, fetchCategoryBanners, fetchOfferConfig } from './lib/banners';
-import { fetchUserOrders, fetchUserNotifications, subscribeToUserNotifications, fetchAllOrdersAdmin, fetchUserReturns, fetchAllReturnsAdmin, fetchUserAddresses } from './lib/orders';
+import {
+  fetchUserOrders,
+  fetchUserNotifications,
+  subscribeToUserNotifications,
+  fetchAllOrdersAdmin,
+  fetchUserReturns,
+  fetchAllReturnsAdmin,
+  fetchUserAddresses,
+  mapDbOrderToOrder,
+  mapDbReturnToReturn,
+} from './lib/orders';
 
 // Modals & Common
 import { Header } from './components/common/Header';
@@ -159,9 +169,19 @@ export function App() {
     };
   }, []);
 
-  // ── Load notification realtime subscription when user logs in ───
+  // ── Load notification realtime subscription & mobile-OTP orders when user logs in ───
   useEffect(() => {
     if (!user?.id) return;
+
+    // For Phone OTP / Guest users (no Supabase auth session), fetch orders by mobile number
+    if ((user.id.startsWith('phone_') || user.id.startsWith('guest_')) && user.mobile) {
+      fetchUserOrders(user.id, user.mobile)
+        .then((orders) => {
+          setOrders(orders.map(mapDbOrderToOrder));
+        })
+        .catch((err) => console.warn('Failed to fetch mobile user orders:', err));
+      return;
+    }
 
     const channel = subscribeToUserNotifications(user.id, (payload) => {
       if (payload.new) {
@@ -172,7 +192,7 @@ export function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, user?.mobile]);
 
   async function loadPublicData() {
     try {
@@ -282,66 +302,8 @@ export function App() {
         isAdmin ? fetchAllReturnsAdmin() : fetchUserReturns(userId),
       ]);
 
-      // Map orders from DB format
-      const mappedOrders = orders.map((o: any) => ({
-        id: o.id,
-        order_id: o.order_id,
-        user_id: o.user_id,
-        date: new Date(o.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
-        created_at: o.created_at,
-        customer: {
-          fullName: o.customer_full_name,
-          mobile: o.customer_mobile,
-          email: o.customer_email,
-          addressLine: o.customer_address_line,
-          city: o.customer_city,
-          state: o.customer_state,
-          pincode: o.customer_pincode,
-        },
-        items: (o.order_items ?? []).map((item: any) => ({
-          product: {
-            id: item.product_id,
-            name: item.product_name,
-            sku: item.product_sku,
-            images: item.product_image ? [item.product_image] : [],
-            mrp_price: item.mrp_price,
-            offer_price: item.offer_price,
-            colorVariants: [],
-          } as any,
-          selectedSize: item.selected_size,
-          selectedColor: item.selected_color,
-          selectedColorCode: item.selected_color_code || '#000',
-          quantity: item.quantity,
-        })),
-        totalAmount: o.total_amount,
-        subtotal: o.subtotal,
-        discount: o.discount,
-        shippingFee: o.shipping_fee,
-        paymentMethod: o.payment_method,
-        paymentStatus: o.payment_status,
-        paymentScreenshotUrl: o.payment_screenshot_url,
-        orderStatus: o.order_status,
-        trackingNumber: o.tracking_number,
-        courierName: o.courier_name,
-        orderNotes: o.order_notes,
-      }));
-
-      // Map returns from DB format to store format
-      const mappedReturns = dbReturns.map((r: any) => ({
-        id: r.id,
-        returnId: r.return_id,
-        order_id: r.order_display_id || r.order_id,
-        productName: r.product_name,
-        customerName: r.customer_name,
-        customerEmail: r.customer_email,
-        customerMobile: r.customer_mobile,
-        reason: r.reason,
-        description: r.description,
-        imageUrl: r.image_url,
-        requestDate: new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
-        status: r.status,
-        adminNote: r.admin_note,
-      }));
+      const mappedOrders = orders.map(mapDbOrderToOrder);
+      const mappedReturns = dbReturns.map(mapDbReturnToReturn);
 
       setOrders(mappedOrders);
       setCustomerNotifications(notifications);

@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import type { Order, ReturnRequest } from '../types';
 
 export type OrderStatus =
   | 'Pending Payment'
@@ -50,9 +51,92 @@ export interface CreateOrderPayload {
   total_amount: number;
   payment_method: 'UPI' | 'COD' | 'Razorpay';
   payment_status: PaymentStatus;
+  payment_screenshot_url?: string;
+  upi_transaction_id?: string;
   order_status: OrderStatus;
   order_notes?: string;
   items: OrderItemPayload[];
+}
+
+/**
+ * Check whether userId is a real Supabase Auth UUID (not guest_ or phone_)
+ */
+function isRealSupabaseUserId(userId?: string | null): userId is string {
+  return Boolean(userId && !userId.startsWith('phone_') && !userId.startsWith('guest_'));
+}
+
+/**
+ * Map a raw Supabase order row (with order_items) into the frontend Order model
+ */
+export function mapDbOrderToOrder(o: any): Order {
+  return {
+    id: o.id,
+    order_id: o.order_id,
+    user_id: o.user_id || undefined,
+    date: o.created_at
+      ? new Date(o.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+      : 'Just now',
+    created_at: o.created_at,
+    customer: {
+      fullName: o.customer_full_name || 'Customer',
+      mobile: o.customer_mobile || '',
+      email: o.customer_email || '',
+      addressLine: o.customer_address_line || '',
+      city: o.customer_city || '',
+      state: o.customer_state || '',
+      pincode: o.customer_pincode || '',
+    },
+    items: (o.order_items ?? []).map((item: any) => ({
+      product: {
+        id: item.product_id,
+        name: item.product_name,
+        sku: item.product_sku || '',
+        images: item.product_image ? [item.product_image] : [],
+        mrp_price: Number(item.mrp_price || 0),
+        offer_price: Number(item.offer_price || 0),
+        colorVariants: [],
+      } as any,
+      selectedSize: item.selected_size || 'Free Size',
+      selectedColor: item.selected_color || 'Default',
+      selectedColorCode: item.selected_color_code || '#000',
+      quantity: Number(item.quantity || 1),
+    })),
+    totalAmount: Number(o.total_amount || 0),
+    subtotal: Number(o.subtotal || 0),
+    discount: Number(o.discount || 0),
+    shippingFee: Number(o.shipping_fee || 0),
+    paymentMethod: o.payment_method,
+    paymentStatus: o.payment_status,
+    paymentScreenshotUrl: o.payment_screenshot_url || undefined,
+    upiTransactionId: o.upi_transaction_id || undefined,
+    orderStatus: o.order_status,
+    trackingNumber: o.tracking_number || undefined,
+    courierName: o.courier_name || undefined,
+    orderNotes: o.order_notes || undefined,
+  };
+}
+
+/**
+ * Map a raw Supabase return_requests row into the frontend ReturnRequest model
+ */
+export function mapDbReturnToReturn(r: any): ReturnRequest {
+  return {
+    id: r.id,
+    returnId: r.return_id,
+    order_id: r.order_display_id || r.order_id,
+    productName: r.product_name,
+    customerName: r.customer_name,
+    customerEmail: r.customer_email || '',
+    customerMobile: r.customer_mobile || '',
+    reason: r.reason,
+    description: r.description || '',
+    imageUrl: r.image_url || undefined,
+    requestDate: r.created_at
+      ? new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+      : 'Just now',
+    status: r.status,
+    adminNote: r.admin_note || undefined,
+  };
 }
 
 // ============================================================
@@ -82,12 +166,16 @@ export async function createOrder(payload: CreateOrderPayload) {
 
   if (itemsError) throw itemsError;
 
-  // Insert initial status timeline entry
-  await supabase.from('order_status_timeline').insert([{
-    order_id: order.id,
-    status: orderData.order_status,
-    updated_by: 'system',
-  }]);
+  // Insert initial status timeline entry (non-blocking)
+  try {
+    await supabase.from('order_status_timeline').insert([{
+      order_id: order.id,
+      status: orderData.order_status,
+      updated_by: 'system',
+    }]);
+  } catch (tlErr) {
+    console.warn('Timeline entry skipped:', tlErr);
+  }
 
   return order;
 }
@@ -184,9 +272,21 @@ export async function fetchAllOrdersAdmin() {
 
   if (error) {
     console.error('Failed to fetch admin orders:', error);
-    return [];
+    throw error;
   }
   return data ?? [];
+}
+
+// ============================================================
+// REALTIME: SUBSCRIBE TO ALL ORDERS & RETURNS FOR ADMIN
+// ============================================================
+export function subscribeToAdminOrders(onOrdersChange: () => void) {
+  return supabase
+    .channel('admin-orders-sync')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, onOrdersChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, onOrdersChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'return_requests' }, onOrdersChange)
+    .subscribe();
 }
 
 // ============================================================
@@ -221,7 +321,7 @@ export async function adminUpdateOrderStatus(
 // ============================================================
 // ADMIN: APPROVE PAYMENT
 // ============================================================
-export async function adminApprovePayment(orderId: string, userId: string) {
+export async function adminApprovePayment(orderId: string, userId?: string | null) {
   const { error } = await supabase
     .from('orders')
     .update({
@@ -233,20 +333,26 @@ export async function adminApprovePayment(orderId: string, userId: string) {
 
   if (error) throw error;
 
-  // Notify customer
-  await supabase.from('customer_notifications').insert([{
-    user_id: userId,
-    order_id: orderId,
-    title: 'Payment Approved',
-    message: 'Your payment has been verified and approved. Your order is now confirmed!',
-    notification_type: 'payment',
-  }]);
+  // Notify customer only if linked to a valid Supabase profile UUID
+  if (isRealSupabaseUserId(userId)) {
+    try {
+      await supabase.from('customer_notifications').insert([{
+        user_id: userId,
+        order_id: orderId,
+        title: 'Payment Approved',
+        message: 'Your payment has been verified and approved. Your order is now confirmed!',
+        notification_type: 'payment',
+      }]);
+    } catch (e) {
+      console.warn('Could not insert customer notification:', e);
+    }
+  }
 }
 
 // ============================================================
 // ADMIN: REJECT PAYMENT
 // ============================================================
-export async function adminRejectPayment(orderId: string, userId: string) {
+export async function adminRejectPayment(orderId: string, userId?: string | null) {
   const { error } = await supabase
     .from('orders')
     .update({
@@ -258,13 +364,19 @@ export async function adminRejectPayment(orderId: string, userId: string) {
 
   if (error) throw error;
 
-  await supabase.from('customer_notifications').insert([{
-    user_id: userId,
-    order_id: orderId,
-    title: 'Payment Verification Failed',
-    message: 'We could not verify your payment screenshot. Please contact support.',
-    notification_type: 'payment',
-  }]);
+  if (isRealSupabaseUserId(userId)) {
+    try {
+      await supabase.from('customer_notifications').insert([{
+        user_id: userId,
+        order_id: orderId,
+        title: 'Payment Verification Failed',
+        message: 'We could not verify your payment screenshot. Please contact support.',
+        notification_type: 'payment',
+      }]);
+    } catch (e) {
+      console.warn('Could not insert customer notification:', e);
+    }
+  }
 }
 
 // ============================================================
@@ -291,11 +403,13 @@ export async function adminUpdateTracking(
 // ADMIN: SEND CUSTOMER NOTIFICATION WHEN STATUS CHANGES
 // ============================================================
 export async function notifyCustomerOnStatusChange(
-  userId: string,
+  userId: string | null | undefined,
   orderId: string,
   orderDisplayId: string,
   newStatus: OrderStatus
 ) {
+  if (!isRealSupabaseUserId(userId)) return;
+
   const messageMap: Partial<Record<OrderStatus, { title: string; message: string; type: string }>> = {
     'Payment Approved': {
       title: 'Payment Approved',
@@ -332,14 +446,18 @@ export async function notifyCustomerOnStatusChange(
   const notif = messageMap[newStatus];
   if (!notif) return;
 
-  await supabase.from('customer_notifications').insert([{
-    user_id: userId,
-    order_id: orderId,
-    order_display_id: orderDisplayId,
-    title: notif.title,
-    message: notif.message,
-    notification_type: notif.type,
-  }]);
+  try {
+    await supabase.from('customer_notifications').insert([{
+      user_id: userId,
+      order_id: orderId,
+      order_display_id: orderDisplayId,
+      title: notif.title,
+      message: notif.message,
+      notification_type: notif.type,
+    }]);
+  } catch (e) {
+    console.warn('Could not insert status notification:', e);
+  }
 }
 
 // ============================================================

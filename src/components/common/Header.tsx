@@ -92,12 +92,12 @@ export const Header: React.FC<HeaderProps> = ({
           ? 'bg-white/95 backdrop-blur-md shadow-lg shadow-black/5 py-3 border-b border-gray-100' 
           : 'bg-white py-4 border-b border-gray-100'
       }`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
           
           {/* Mobile Menu Button */}
           <button 
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden p-2 rounded-md text-gray-800 hover:text-[#D4AF37] focus:outline-none"
+            className="lg:hidden p-1.5 sm:p-2 rounded-md text-gray-800 hover:text-[#D4AF37] focus:outline-none shrink-0"
             aria-label="Toggle menu"
           >
             {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -106,13 +106,13 @@ export const Header: React.FC<HeaderProps> = ({
           {/* BRAND LOGO ONLY (No text, No Tagline as required) */}
           <div 
             onClick={() => onNavigate('home')} 
-            className="cursor-pointer flex items-center lg:flex-1 justify-start min-w-[200px] group py-1 pl-4 sm:pl-8 lg:pl-12"
+            className="cursor-pointer flex items-center lg:flex-1 justify-start sm:min-w-[160px] group py-1 pl-1 sm:pl-6 lg:pl-12 shrink-0"
             title="Jeev Ruthi Collection Flagship"
           >
             <img 
               src="/logo.png" 
               alt="Jeev Ruthi Collection Logo" 
-              className="h-28 md:h-32 w-auto object-contain transition-transform duration-500 group-hover:scale-110 transform scale-[1.05] origin-left"
+              className="h-14 sm:h-24 md:h-28 lg:h-32 w-auto object-contain transition-transform duration-500 group-hover:scale-110 transform scale-[1.03] origin-left"
             />
           </div>
 
@@ -276,17 +276,17 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </nav>
 
-          {/* Right Side: 2 Promotional Fashion Images + Small Floating Cards + 3D Hover Animation */}
-          <div className="flex items-center gap-6 lg:flex-1 justify-end">
+          {/* Right Side: Utility / Action Icons */}
+          <div className="flex items-center gap-2 sm:gap-6 lg:flex-1 justify-end shrink-0">
             
 
             {/* Utility / Action Icons */}
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1 sm:gap-3 md:gap-4">
               
               {/* Search Icon */}
               <button 
                 onClick={onOpenSearch}
-                className="p-2 text-[#111111] hover:text-[#D4AF37] transition rounded-full hover:bg-gray-100 focus:outline-none relative group"
+                className="p-1.5 sm:p-2 text-[#111111] hover:text-[#D4AF37] transition rounded-full hover:bg-gray-100 focus:outline-none relative group"
                 title="Search Premium Collection"
               >
                 <SearchIcon className="w-5 h-5" />
@@ -295,12 +295,12 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Wishlist Icon */}
               <button
                 onClick={() => onNavigate('dashboard')}
-                className="p-2 text-[#111111] hover:text-[#D4AF37] transition rounded-full hover:bg-gray-100 focus:outline-none relative"
+                className="p-1.5 sm:p-2 text-[#111111] hover:text-[#D4AF37] transition rounded-full hover:bg-gray-100 focus:outline-none relative"
                 title="Wishlist"
               >
                 <Heart className="w-5 h-5" />
                 {wishlist.length > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 bg-[#111111] text-[#D4AF37] text-[10px] font-extrabold rounded-full flex items-center justify-center border border-[#D4AF37]">
+                  <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 w-4 h-4 bg-[#111111] text-[#D4AF37] text-[10px] font-extrabold rounded-full flex items-center justify-center border border-[#D4AF37]">
                     {wishlist.length}
                   </span>
                 )}
@@ -315,7 +315,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onOpenAuth();
                   }
                 }}
-                className="p-2 text-[#111111] hover:text-[#D4AF37] transition rounded-full hover:bg-gray-100 focus:outline-none flex items-center gap-1.5"
+                className="p-1.5 sm:p-2 text-[#111111] hover:text-[#D4AF37] transition rounded-full hover:bg-gray-100 focus:outline-none flex items-center gap-1.5"
                 title={user ? 'Customer Dashboard' : 'Login / Register'}
               >
                 <UserIcon className="w-5 h-5" />
@@ -327,7 +327,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Cart Drawer Button */}
               <button
                 onClick={onOpenCart}
-                className="flex items-center gap-2 bg-[#111111] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-white transition duration-300 px-4 py-2 rounded-full font-semibold text-xs tracking-wider shadow-md group"
+                className="flex items-center gap-1.5 sm:gap-2 bg-[#111111] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-white transition duration-300 px-3 sm:px-4 py-2 rounded-full font-semibold text-xs tracking-wider shadow-md group shrink-0"
                 aria-label="Shopping bag"
               >
                 <div className="relative">

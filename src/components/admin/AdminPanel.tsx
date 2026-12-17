@@ -24,13 +24,28 @@ import {
   Smartphone,
   Key,
   RefreshCw,
+  CreditCard,
+  Search,
+  AlertTriangle,
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { Product, CategoryType, SubcategoryType } from '../../types';
 import { createProduct, updateProduct, deleteProduct } from '../../lib/products';
 import { upsertOfferConfig, updateCategoryBanner, updateHomepageBanner } from '../../lib/banners';
 import { supabase } from '../../lib/supabase';
-import { adminApprovePayment, adminRejectPayment, adminUpdateOrderStatus, adminUpdateReturnStatus, adminUpdateTracking } from '../../lib/orders';
+import {
+  adminApprovePayment,
+  adminRejectPayment,
+  adminUpdateOrderStatus,
+  adminUpdateReturnStatus,
+  adminUpdateTracking,
+  fetchAllOrdersAdmin,
+  fetchAllReturnsAdmin,
+  mapDbOrderToOrder,
+  mapDbReturnToReturn,
+  notifyCustomerOnStatusChange,
+  subscribeToAdminOrders,
+} from '../../lib/orders';
 import { uploadProductImage, uploadProductVideo } from '../../lib/storage';
 import { 
   sendFast2SmsOrderStatusUpdate, 
@@ -39,6 +54,14 @@ import {
   getFast2SmsWalletBalance, 
   testFast2SmsApi 
 } from '../../lib/fast2sms';
+import {
+  fetchStorePaymentConfig,
+  getLocalStorePaymentConfig,
+  saveStorePaymentConfig,
+  validateRazorpayKeyId,
+  openRazorpayCheckout,
+  STORE_SETTINGS_SETUP_SQL,
+} from '../../lib/razorpay';
 
 const detectAverageColor = (imageUrl: string): Promise<string> => {
   return new Promise((resolve) => {
@@ -143,6 +166,45 @@ export const AdminPanel: React.FC = () => {
   const [fast2SmsStatusMsg, setFast2SmsStatusMsg] = useState<string | null>(null);
   const [fast2SmsShowKeyEdit, setFast2SmsShowKeyEdit] = useState<boolean>(false);
 
+  // Razorpay Gateway & Store Settings state
+  const initialPaymentCfg = getLocalStorePaymentConfig();
+  const [razorpayKeyInput, setRazorpayKeyInput] = useState<string>(initialPaymentCfg.razorpayKeyId);
+  const [razorpayEnabled, setRazorpayEnabled] = useState<boolean>(initialPaymentCfg.razorpayEnabled);
+  const [merchantNameInput, setMerchantNameInput] = useState<string>(initialPaymentCfg.merchantName);
+  const [ownerAlertMobileInput, setOwnerAlertMobileInput] = useState<string>(initialPaymentCfg.ownerAlertMobile);
+  const [razorpaySyncedToDb, setRazorpaySyncedToDb] = useState<boolean>(initialPaymentCfg.syncedToDb);
+  const [razorpayShowConfig, setRazorpayShowConfig] = useState<boolean>(false);
+  const [razorpaySaving, setRazorpaySaving] = useState<boolean>(false);
+  const [razorpayStatusMsg, setRazorpayStatusMsg] = useState<string | null>(null);
+
+  // Orders sync & filtering state
+  const [ordersLoading, setOrdersLoading] = useState<boolean>(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [lastOrdersSync, setLastOrdersSync] = useState<string | null>(null);
+  const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('ALL');
+
+  const refreshAdminOrdersAndReturns = async () => {
+    setOrdersLoading(true);
+    setOrdersError(null);
+    try {
+      const [dbOrders, dbReturns] = await Promise.all([
+        fetchAllOrdersAdmin(),
+        fetchAllReturnsAdmin(),
+      ]);
+      useStore.setState({
+        orders: dbOrders.map(mapDbOrderToOrder),
+        returns: dbReturns.map(mapDbReturnToReturn),
+      });
+      setLastOrdersSync(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    } catch (err: any) {
+      console.error('Admin order sync failed:', err);
+      setOrdersError(err?.message || 'Failed to load orders from Supabase.');
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
   const checkFast2SmsBalance = async () => {
     const key = getFast2SmsApiKey();
     if (!key) return;
@@ -160,6 +222,28 @@ export const AdminPanel: React.FC = () => {
   useEffect(() => {
     checkFast2SmsBalance();
   }, []);
+
+  useEffect(() => {
+    if (!isAdminAuth) return;
+
+    refreshAdminOrdersAndReturns();
+
+    fetchStorePaymentConfig().then((cfg) => {
+      setRazorpayKeyInput(cfg.razorpayKeyId);
+      setRazorpayEnabled(cfg.razorpayEnabled);
+      setMerchantNameInput(cfg.merchantName);
+      setOwnerAlertMobileInput(cfg.ownerAlertMobile);
+      setRazorpaySyncedToDb(cfg.syncedToDb);
+    });
+
+    const channel = subscribeToAdminOrders(() => {
+      refreshAdminOrdersAndReturns();
+    });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isAdminAuth]);
 
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<any>(null);
   const [adminCourierName, setAdminCourierName] = useState<string>('');
@@ -656,6 +740,223 @@ export const AdminPanel: React.FC = () => {
 
             </div>
 
+            {/* RAZORPAY PAYMENT GATEWAY INTEGRATION CARD */}
+            <div className="bg-[#1A1A1A] rounded-3xl p-8 border border-[#2A2A2A] relative overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                    <CreditCard className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-cinzel text-lg font-bold text-white flex flex-wrap items-center gap-2">
+                      <span>RAZORPAY PAYMENT GATEWAY</span>
+                      {validateRazorpayKeyId(razorpayKeyInput).valid && razorpayEnabled ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                          {validateRazorpayKeyId(razorpayKeyInput).mode === 'test' ? '● Test Mode Active' : '● Live Mode Active'}
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                          ○ API Key Required
+                        </span>
+                      )}
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">Paste your Razorpay API Key ID to accept Cards, UPI, NetBanking & Wallets at checkout</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  {validateRazorpayKeyId(razorpayKeyInput).valid && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await openRazorpayCheckout({
+                            keyId: razorpayKeyInput,
+                            amountInRupees: 1,
+                            orderRef: 'ADMIN-TEST-' + Date.now().toString().slice(-4),
+                            merchantName: merchantNameInput || 'JEEV RUTHI COLLECTION',
+                            customerName: 'Store Owner Test',
+                            customerEmail: 'admin@jeevruthi.com',
+                            customerMobile: ownerAlertMobileInput || '9999999999',
+                            description: 'Admin ₹1 Gateway Verification Test',
+                          });
+                          alert('Razorpay Checkout Test Succeeded! Payment ID: ' + res.razorpay_payment_id);
+                        } catch (err: any) {
+                          if (err?.message !== 'PAYMENT_CANCELLED') {
+                            alert('Razorpay Test Error: ' + (err?.message || 'Unknown error'));
+                          }
+                        }
+                      }}
+                      className="bg-[#222] hover:bg-[#333] text-emerald-300 transition px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer border border-emerald-500/30"
+                    >
+                      <span>Test ₹1 Checkout</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setRazorpayShowConfig(!razorpayShowConfig)}
+                    className="bg-[#111] hover:bg-[#222] text-[#D4AF37] border border-[#D4AF37]/40 transition px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    <span>{razorpayShowConfig ? 'Hide Razorpay Config' : 'Configure Razorpay API'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">RAZORPAY KEY STATUS</span>
+                  <div className="text-sm font-black text-white font-mono mt-1.5 truncate">
+                    {razorpayKeyInput ? `${razorpayKeyInput.slice(0, 14)}••••` : 'Not Configured'}
+                  </div>
+                  <span className="text-[10px] text-blue-400 font-semibold block mt-1">
+                    {razorpayEnabled ? 'Enabled on Checkout' : 'Disabled on Checkout'}
+                  </span>
+                </div>
+
+                <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">CUSTOMER SYNC STATUS</span>
+                  <div className={`text-sm font-bold mt-1.5 font-mono ${razorpaySyncedToDb ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {razorpaySyncedToDb ? '✔ Synced in Supabase' : '⚠ Local Browser Only'}
+                  </div>
+                  <span className="text-[10px] text-gray-400 font-semibold block mt-1">
+                    {razorpaySyncedToDb ? 'All customer devices see this key' : 'Run setup SQL once for all devices'}
+                  </span>
+                </div>
+
+                <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">OWNER ORDER ALERT SMS</span>
+                  <div className="text-sm font-bold text-[#D4AF37] mt-1.5 font-mono">
+                    {ownerAlertMobileInput ? `+91 ${ownerAlertMobileInput}` : 'Not Set'}
+                  </div>
+                  <span className="text-[10px] text-gray-400 font-semibold block mt-1">
+                    Receives Fast2SMS alert on every new order
+                  </span>
+                </div>
+              </div>
+
+              {razorpayShowConfig && (
+                <div className="bg-[#111] p-6 rounded-2xl border border-[#D4AF37]/30 space-y-4 mt-4">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <h4 className="font-cinzel text-xs font-bold text-[#D4AF37] uppercase tracking-wider">
+                      Razorpay API Key & Store Alert Settings
+                    </h4>
+                    <span className="text-[10px] text-gray-400">
+                      Razorpay Dashboard &gt; Account &amp; Settings &gt; API Keys (Copy Key ID)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1.5">
+                        Razorpay Key ID (rzp_live_... or rzp_test_...) *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="rzp_live_xxxxxxxxxxxxxx"
+                        value={razorpayKeyInput}
+                        onChange={(e) => setRazorpayKeyInput(e.target.value)}
+                        className="w-full p-3 bg-[#181818] border border-[#333] rounded-xl text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1.5">
+                        Owner Alert Mobile (10-digit SMS on New Order)
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="9876543210"
+                        value={ownerAlertMobileInput}
+                        onChange={(e) => setOwnerAlertMobileInput(e.target.value)}
+                        className="w-full p-3 bg-[#181818] border border-[#333] rounded-xl text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1.5">
+                        Merchant Name Shown in Razorpay Popup
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="JEEV RUTHI COLLECTION"
+                        value={merchantNameInput}
+                        onChange={(e) => setMerchantNameInput(e.target.value)}
+                        className="w-full p-3 bg-[#181818] border border-[#333] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-5">
+                      <input
+                        id="rzp-enabled-toggle"
+                        type="checkbox"
+                        checked={razorpayEnabled}
+                        onChange={(e) => setRazorpayEnabled(e.target.checked)}
+                        className="w-4 h-4 accent-[#D4AF37] cursor-pointer"
+                      />
+                      <label htmlFor="rzp-enabled-toggle" className="text-xs font-bold text-gray-200 cursor-pointer">
+                        Enable Razorpay (Card / NetBanking / UPI) at Checkout
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={razorpaySaving}
+                      onClick={async () => {
+                        const trimmedKey = razorpayKeyInput.trim();
+                        if (trimmedKey) {
+                          const check = validateRazorpayKeyId(trimmedKey);
+                          if (!check.valid) {
+                            setRazorpayStatusMsg(check.message || 'Invalid Razorpay Key ID format.');
+                            return;
+                          }
+                        }
+                        setRazorpaySaving(true);
+                        setRazorpayStatusMsg('Saving Razorpay configuration...');
+                        const result = await saveStorePaymentConfig({
+                          razorpayKeyId: trimmedKey,
+                          razorpayEnabled,
+                          merchantName: merchantNameInput,
+                          ownerAlertMobile: ownerAlertMobileInput,
+                        });
+                        setRazorpaySaving(false);
+                        setRazorpaySyncedToDb(result.syncedToDb);
+                        if (result.syncedToDb) {
+                          setRazorpayStatusMsg('✔ Saved & synced to Supabase! All customers can now pay via Razorpay.');
+                        } else {
+                          setRazorpayStatusMsg('Saved in this browser. To sync to all customer devices, run setup_razorpay_and_orders.sql in Supabase SQL Editor.');
+                        }
+                      }}
+                      className="bg-[#D4AF37] hover:bg-white text-black font-bold transition px-6 py-3 rounded-xl text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                    >
+                      {razorpaySaving ? 'Saving...' : 'Save & Activate Razorpay'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(STORE_SETTINGS_SETUP_SQL);
+                        alert('Setup SQL copied! Paste & Run it once in Supabase Dashboard > SQL Editor.');
+                      }}
+                      className="bg-[#222] hover:bg-[#333] text-gray-200 border border-[#333] font-bold transition px-4 py-3 rounded-xl text-xs cursor-pointer"
+                    >
+                      Copy Supabase Setup SQL
+                    </button>
+                  </div>
+
+                  {razorpayStatusMsg && (
+                    <p className="text-xs text-amber-300 font-mono">{razorpayStatusMsg}</p>
+                  )}
+
+                  <p className="text-[11px] text-gray-400">
+                    Security Note: Only paste your <strong>Razorpay Key ID</strong> (<code>rzp_live_...</code> or <code>rzp_test_...</code>) here. Never paste your Razorpay Key Secret into any frontend/browser field.
+                  </p>
+                </div>
+              )}
+            </div>
+
             {/* FAST2SMS GATEWAY INTEGRATION & LIVE WALLET CARD */}
             <div className="bg-[#1A1A1A] rounded-3xl p-8 border border-[#2A2A2A] relative overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -800,18 +1101,28 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div className="space-y-3">
-                {[].map((n: any) => (
-                  <div key={n.id} className="p-4 rounded-2xl bg-[#111111] border border-[#2a2a2a] flex items-start gap-4 font-mono text-xs">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 mt-1" />
-                    <div className="flex-1">
-                      <div className="flex justify-between text-[10px] text-gray-500 mb-1">
-                        <span className="uppercase font-bold text-[#D4AF37] font-sans">Pipeline: {n.type}</span>
-                        <span>{n.date}</span>
-                      </div>
-                      <p className="text-gray-200 leading-relaxed font-sans font-medium">{n.message}</p>
-                    </div>
+                {orders.length === 0 ? (
+                  <div className="p-6 rounded-2xl bg-[#111111] border border-[#2a2a2a] text-center text-xs text-gray-400">
+                    {ordersLoading ? 'Loading live orders from Supabase...' : 'No orders recorded yet. New customer orders appear here in real time.'}
                   </div>
-                ))}
+                ) : (
+                  orders.slice(0, 8).map((o) => (
+                    <div key={o.id} className="p-4 rounded-2xl bg-[#111111] border border-[#2a2a2a] flex items-start gap-4 font-mono text-xs">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 mt-1 ${o.orderStatus === 'Delivered' ? 'bg-emerald-400' : o.orderStatus === 'Cancelled' ? 'bg-red-400' : 'bg-[#D4AF37]'}`} />
+                      <div className="flex-1">
+                        <div className="flex justify-between text-[10px] text-gray-500 mb-1">
+                          <span className="uppercase font-bold text-[#D4AF37] font-sans">
+                            {o.order_id} • {o.paymentMethod} ({o.paymentStatus})
+                          </span>
+                          <span>{o.date}</span>
+                        </div>
+                        <p className="text-gray-200 leading-relaxed font-sans font-medium">
+                          {o.customer.fullName} ({o.customer.mobile}) — ₹{o.totalAmount.toLocaleString('en-IN')} — Status: <strong className="text-white">{o.orderStatus}</strong>
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -1152,15 +1463,73 @@ export const AdminPanel: React.FC = () => {
 
         {/* TAB 5: ORDERS MANAGEMENT */}
         {adminTab === 'orders' && (
-          <div className="space-y-8">
-            <div className="border-b border-[#2A2A2A] pb-6 flex justify-between items-center">
+          <div className="space-y-6">
+            <div className="border-b border-[#2A2A2A] pb-6 flex flex-wrap justify-between items-center gap-4">
               <div>
                 <h3 className="font-cinzel text-2xl font-bold text-white">ORDER MANAGEMENT VAULT</h3>
-                <p className="text-xs text-gray-400 mt-1">MongoDB persistent ledger & Google Sheets sync pipeline.</p>
+                <p className="text-xs text-gray-400 mt-1">
+                  Live Supabase Realtime ledger{lastOrdersSync ? ` • Last synced at ${lastOrdersSync}` : ''}.
+                </p>
               </div>
-              <span className="font-mono text-xs font-bold text-[#D4AF37] bg-[#111] px-4 py-2 rounded-full border border-[#D4AF37]/30">
-                Total Volume: ₹{totalRevenue.toLocaleString('en-IN')}
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={refreshAdminOrdersAndReturns}
+                  disabled={ordersLoading}
+                  className="bg-[#222] hover:bg-[#333] text-white border border-[#333] px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
+                  <span>{ordersLoading ? 'Syncing...' : 'Refresh Orders'}</span>
+                </button>
+                <span className="font-mono text-xs font-bold text-[#D4AF37] bg-[#111] px-4 py-2 rounded-full border border-[#D4AF37]/30">
+                  Total Volume: ₹{totalRevenue.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            {ordersError && (
+              <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-4 text-xs text-red-300 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Failed to load orders: {ordersError}</span>
+              </div>
+            )}
+
+            {/* Search & Status Filter */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  placeholder="Search by Order ID, Customer Name, or Mobile..."
+                  value={orderSearchQuery}
+                  onChange={(e) => setOrderSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2.5 bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+                {[
+                  { id: 'ALL', label: `All (${orders.length})` },
+                  { id: 'PENDING', label: 'Pending Verification' },
+                  { id: 'CONFIRMED', label: 'Confirmed / Packaging' },
+                  { id: 'SHIPPED', label: 'Shipped' },
+                  { id: 'DELIVERED', label: 'Delivered' },
+                  { id: 'CANCELLED', label: 'Cancelled' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setOrderStatusFilter(f.id)}
+                    className={`px-3 py-2 rounded-xl transition cursor-pointer ${
+                      orderStatusFilter === f.id
+                        ? 'bg-[#D4AF37] text-black'
+                        : 'bg-[#1A1A1A] text-gray-300 border border-[#2A2A2A] hover:border-[#D4AF37]/50'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="bg-[#1A1A1A] rounded-3xl border border-[#2A2A2A] overflow-hidden">
@@ -1178,30 +1547,61 @@ export const AdminPanel: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#2a2a2a]">
-                    {orders.map((o) => (
+                    {orders
+                      .filter((o) => {
+                        const q = orderSearchQuery.trim().toLowerCase();
+                        const matchesQuery =
+                          !q ||
+                          o.order_id.toLowerCase().includes(q) ||
+                          (o.customer?.fullName || '').toLowerCase().includes(q) ||
+                          (o.customer?.mobile || '').toLowerCase().includes(q);
+                        if (!matchesQuery) return false;
+                        if (orderStatusFilter === 'PENDING') return o.orderStatus === 'Payment Verification Pending' || o.orderStatus === 'Pending Payment';
+                        if (orderStatusFilter === 'CONFIRMED') return ['Order Confirmed', 'Payment Approved', 'Processing', 'Packed'].includes(o.orderStatus);
+                        if (orderStatusFilter === 'SHIPPED') return o.orderStatus === 'Shipped' || o.orderStatus === 'Out For Delivery';
+                        if (orderStatusFilter === 'DELIVERED') return o.orderStatus === 'Delivered';
+                        if (orderStatusFilter === 'CANCELLED') return o.orderStatus === 'Cancelled';
+                        return true;
+                      })
+                      .map((o) => (
                       <tr key={o.id} className="hover:bg-[#1f1f1f] transition font-medium">
-                        <td className="p-4 font-mono font-black text-sm text-[#D4AF37]">{o.order_id}</td>
+                        <td className="p-4 font-mono font-black text-sm text-[#D4AF37]">
+                          {o.order_id}
+                          <span className="block text-[10px] text-gray-500 font-normal mt-0.5">{o.date}</span>
+                        </td>
                         <td className="p-4">
                           <strong className="text-white block font-sans text-sm">{o.customer.fullName}</strong>
                           <span className="text-[10px] text-gray-400 font-mono block mt-0.5">{o.customer.mobile} • {o.customer.email}</span>
                           <span className="text-[10px] text-gray-500 block truncate max-w-xs mt-0.5">{o.customer.addressLine}, {o.customer.city}</span>
                         </td>
                         <td className="p-4 max-w-xs">
-                          {o.items.map((it, idx) => (
-                            <div key={idx} className="truncate text-gray-200">
-                              {it.quantity}x {it.product.name} ({it.selectedSize})
-                            </div>
-                          ))}
+                          {o.items.length === 0 ? (
+                            <span className="text-[10px] text-gray-500 italic">No line items attached</span>
+                          ) : (
+                            o.items.map((it, idx) => (
+                              <div key={idx} className="truncate text-gray-200">
+                                {it.quantity}x {it.product.name} ({it.selectedSize})
+                              </div>
+                            ))
+                          )}
                         </td>
                         <td className="p-4 font-mono font-bold text-white text-sm">₹{o.totalAmount.toLocaleString('en-IN')}</td>
                         <td className="p-4 font-mono">
-                          <span className={`px-2 py-1 rounded font-bold ${o.paymentMethod === 'COD' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
+                          <span className={`px-2 py-1 rounded font-bold inline-block ${
+                            o.paymentMethod === 'COD' ? 'bg-amber-500/20 text-amber-300' :
+                            o.paymentMethod === 'Razorpay' ? 'bg-blue-500/20 text-blue-300' :
+                            'bg-emerald-500/20 text-emerald-300'
+                          }`}>
                             {o.paymentMethod} ({o.paymentStatus})
                           </span>
+                          {o.upiTransactionId && (
+                            <span className="block text-[10px] text-gray-400 mt-1">Ref: {o.upiTransactionId}</span>
+                          )}
                         </td>
                         <td className="p-4">
                           <span className={`px-3 py-1 rounded-full font-bold inline-block ${
                             o.orderStatus === 'Delivered' ? 'bg-emerald-500/20 text-emerald-300' :
+                            o.orderStatus === 'Cancelled' ? 'bg-red-500/20 text-red-300' :
                             o.orderStatus === 'Payment Verification Pending' ? 'bg-yellow-500/20 text-yellow-300' :
                             (o.orderStatus === 'Payment Approved' || o.orderStatus === 'Processing' || o.orderStatus === 'Packed') ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
                             'bg-blue-500/20 text-blue-300'
@@ -1232,6 +1632,11 @@ export const AdminPanel: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              {orders.length === 0 && (
+                <div className="p-12 text-center text-xs text-gray-400">
+                  {ordersLoading ? 'Fetching orders from Supabase...' : 'No orders found.'}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1998,6 +2403,9 @@ export const AdminPanel: React.FC = () => {
                   <p><strong>Date:</strong> {selectedAdminOrder.date}</p>
                   <p><strong>Payment Method:</strong> {selectedAdminOrder.paymentMethod}</p>
                   <p><strong>Payment Status:</strong> <span className="text-[#D4AF37] font-bold">{selectedAdminOrder.paymentStatus}</span></p>
+                  {selectedAdminOrder.upiTransactionId && (
+                    <p><strong>Transaction Ref:</strong> <span className="font-mono text-emerald-400">{selectedAdminOrder.upiTransactionId}</span></p>
+                  )}
                   <p><strong>Order Status:</strong> <span className="text-[#D4AF37] font-bold">{selectedAdminOrder.orderStatus}</span></p>
                   <div className="border-t border-[#222] pt-2 mt-2 font-bold text-sm text-white">
                     Total Payable: ₹{selectedAdminOrder.totalAmount.toLocaleString('en-IN')}
@@ -2059,7 +2467,6 @@ export const AdminPanel: React.FC = () => {
                             await adminUpdateOrderStatus(selectedAdminOrder.id, 'Processing', 'Payment approved by Admin');
                             
                             // Notify customer in database
-                            const { notifyCustomerOnStatusChange } = await import('../../lib/orders');
                             await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Payment Approved');
                             
                             // Send Fast2SMS Status Update SMS
@@ -2158,8 +2565,6 @@ export const AdminPanel: React.FC = () => {
                         onClick={async () => {
                           try {
                             await adminUpdateOrderStatus(selectedAdminOrder.id, 'Shipped', 'Order shipped out by Admin');
-                            
-                            const { notifyCustomerOnStatusChange } = await import('../../lib/orders');
                             await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Shipped');
                             
                             // Send Fast2SMS Shipped SMS
@@ -2199,8 +2604,6 @@ export const AdminPanel: React.FC = () => {
                         onClick={async () => {
                           try {
                             await adminUpdateOrderStatus(selectedAdminOrder.id, 'Delivered', 'Order marked delivered (delivery partner update)');
-                            
-                            const { notifyCustomerOnStatusChange } = await import('../../lib/orders');
                             await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Delivered');
                             
                             // Send Fast2SMS Delivered SMS
