@@ -14,8 +14,11 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
   razorpay_enabled BOOLEAN DEFAULT TRUE,
   merchant_name TEXT DEFAULT 'JEEV RUTHI COLLECTION',
   owner_alert_mobile TEXT DEFAULT '',
+  shadowfax_warehouse JSONB DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+ALTER TABLE public.store_settings ADD COLUMN IF NOT EXISTS shadowfax_warehouse JSONB DEFAULT '{}'::jsonb;
 
 ALTER TABLE public.store_settings DISABLE ROW LEVEL SECURITY;
 

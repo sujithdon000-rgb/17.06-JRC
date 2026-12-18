@@ -54,6 +54,17 @@ import {
   type EmailGatewayStatus,
 } from '../../lib/email';
 import {
+  bookShadowfaxOrder,
+  checkShadowfaxPincode,
+  fetchShadowfaxGatewayStatus,
+  fetchShadowfaxWarehouseConfig,
+  getLocalShadowfaxWarehouse,
+  saveShadowfaxWarehouseConfig,
+  trackShadowfaxAwb,
+  type ShadowfaxGatewayStatus,
+  type ShadowfaxWarehouseConfig,
+} from '../../lib/shadowfax';
+import {
   fetchStorePaymentConfig,
   getLocalStorePaymentConfig,
   saveStorePaymentConfig,
@@ -167,6 +178,22 @@ export const AdminPanel: React.FC = () => {
   const [emailTesting, setEmailTesting] = useState<boolean>(false);
   const [emailTestMsg, setEmailTestMsg] = useState<string | null>(null);
 
+  // Shadowfax 360 Logistics state
+  const [sfxStatus, setSfxStatus] = useState<ShadowfaxGatewayStatus>({
+    configured: false,
+    env: 'production',
+    baseUrl: 'https://dale.shadowfax.in',
+  });
+  const [sfxWarehouse, setSfxWarehouse] = useState<ShadowfaxWarehouseConfig>(getLocalShadowfaxWarehouse);
+  const [sfxShowConfig, setSfxShowConfig] = useState<boolean>(false);
+  const [sfxSaving, setSfxSaving] = useState<boolean>(false);
+  const [sfxSaveMsg, setSfxSaveMsg] = useState<string | null>(null);
+  const [sfxTestPin, setSfxTestPin] = useState<string>('600001');
+  const [sfxPinResult, setSfxPinResult] = useState<string | null>(null);
+  const [sfxPinChecking, setSfxPinChecking] = useState<boolean>(false);
+  const [sfxBookingOrder, setSfxBookingOrder] = useState<boolean>(false);
+  const [sfxSyncingTrack, setSfxSyncingTrack] = useState<boolean>(false);
+
   // Razorpay Gateway & Store Settings state
   const initialPaymentCfg = getLocalStorePaymentConfig();
   const [razorpayKeyInput, setRazorpayKeyInput] = useState<string>(initialPaymentCfg.razorpayKeyId);
@@ -207,12 +234,19 @@ export const AdminPanel: React.FC = () => {
   };
 
   const refreshEmailStatus = async () => {
-    const status = await fetchEmailGatewayStatus();
+    const [status, sfx] = await Promise.all([
+      fetchEmailGatewayStatus(),
+      fetchShadowfaxGatewayStatus(),
+    ]);
     setEmailStatus(status);
+    setSfxStatus(sfx);
   };
 
   useEffect(() => {
     refreshEmailStatus();
+    fetchShadowfaxWarehouseConfig().then(({ warehouse }) => {
+      setSfxWarehouse(warehouse);
+    });
   }, []);
 
   useEffect(() => {
@@ -1030,6 +1064,230 @@ export const AdminPanel: React.FC = () => {
 
               {emailTestMsg && (
                 <p className="text-xs text-amber-300 font-mono mt-3">{emailTestMsg}</p>
+              )}
+            </div>
+
+            {/* SHADOWFAX 360 DELIVERY PARTNER INTEGRATION CARD */}
+            <div className="bg-[#1A1A1A] rounded-3xl p-8 border border-[#2A2A2A] relative overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                    <Truck className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-cinzel text-lg font-bold text-white flex flex-wrap items-center gap-2">
+                      <span>SHADOWFAX 360 DELIVERY PARTNER</span>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider ${
+                        sfxStatus.configured ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
+                      }`}>
+                        {sfxStatus.configured ? `● ${sfxStatus.env.toUpperCase()} TOKEN CONNECTED` : '○ Token Required'}
+                      </span>
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">1-Click AWB Booking in Orders, Pincode Serviceability Check &amp; Live Tracking Webhook</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSfxShowConfig(!sfxShowConfig)}
+                    className="bg-[#111] hover:bg-[#222] text-[#D4AF37] border border-[#D4AF37]/40 transition px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    <span>{sfxShowConfig ? 'Hide Warehouse Settings' : 'Configure Pickup Warehouse'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">API ENVIRONMENT</span>
+                  <div className="text-sm font-bold text-emerald-400 font-mono mt-1.5">
+                    {sfxStatus.configured ? sfxStatus.baseUrl : 'Not Connected'}
+                  </div>
+                  <span className="text-[10px] text-gray-400 font-semibold block mt-1">Token secured in server env</span>
+                </div>
+
+                <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">PICKUP WAREHOUSE</span>
+                  <div className="text-sm font-bold text-white mt-1.5 truncate">
+                    {sfxWarehouse.pickupPincode ? `${sfxWarehouse.pickupName} (${sfxWarehouse.pickupPincode})` : 'Address Required'}
+                  </div>
+                  <span className="text-[10px] text-amber-400 font-semibold block mt-1">
+                    {sfxWarehouse.pickupPincode ? `${sfxWarehouse.pickupCity} • ${sfxWarehouse.orderService}` : 'Click Configure Pickup Warehouse'}
+                  </span>
+                </div>
+
+                <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">PINCODE SERVICEABILITY TEST</span>
+                  <div className="flex gap-2 mt-1.5">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="600001"
+                      value={sfxTestPin}
+                      onChange={(e) => setSfxTestPin(e.target.value.replace(/\D/g, ''))}
+                      className="w-24 px-2.5 py-1.5 bg-[#181818] border border-[#333] rounded-lg text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={sfxPinChecking}
+                      onClick={async () => {
+                        setSfxPinChecking(true);
+                        setSfxPinResult('Checking...');
+                        const res = await checkShadowfaxPincode(sfxTestPin);
+                        setSfxPinChecking(false);
+                        if (res.success) {
+                          setSfxPinResult(
+                            res.serviceable
+                              ? `✔ Serviceable (${(res.services || []).join(', ')})`
+                              : `✖ Not serviceable for ${res.pincode}`
+                          );
+                        } else {
+                          setSfxPinResult('✖ ' + (res.error || 'Check failed'));
+                        }
+                      }}
+                      className="bg-[#D4AF37] hover:bg-white text-black px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      {sfxPinChecking ? '...' : 'Check'}
+                    </button>
+                  </div>
+                  {sfxPinResult && (
+                    <span className="text-[10px] text-emerald-300 font-mono block mt-1.5">{sfxPinResult}</span>
+                  )}
+                </div>
+              </div>
+
+              {sfxShowConfig && (
+                <div className="bg-[#111] p-6 rounded-2xl border border-[#D4AF37]/30 space-y-4 mt-4">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <h4 className="font-cinzel text-xs font-bold text-[#D4AF37] uppercase tracking-wider">
+                      Pickup Warehouse Details (Must Match Shadowfax 360)
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const webhookUrl = `${window.location.origin}/api/shadowfax-webhook`;
+                        navigator.clipboard.writeText(webhookUrl);
+                        alert('Webhook URL copied: ' + webhookUrl);
+                      }}
+                      className="text-[10px] bg-[#222] hover:bg-[#333] text-[#D4AF37] px-3 py-1.5 rounded-lg border border-[#333] font-bold cursor-pointer"
+                    >
+                      Copy Webhook URL
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Store / Warehouse Name *</label>
+                      <input
+                        type="text"
+                        value={sfxWarehouse.pickupName}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, pickupName: e.target.value })}
+                        placeholder="Jeev Ruthi Collections"
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Pickup Contact Mobile *</label>
+                      <input
+                        type="tel"
+                        value={sfxWarehouse.pickupContact}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, pickupContact: e.target.value })}
+                        placeholder="9876543210"
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Pickup Pincode *</label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={sfxWarehouse.pickupPincode}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, pickupPincode: e.target.value.replace(/\D/g, '') })}
+                        placeholder="600001"
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Full Pickup Street Address *</label>
+                      <input
+                        type="text"
+                        value={sfxWarehouse.pickupAddress}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, pickupAddress: e.target.value })}
+                        placeholder="Door No, Street, Area"
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Pickup City *</label>
+                      <input
+                        type="text"
+                        value={sfxWarehouse.pickupCity}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, pickupCity: e.target.value })}
+                        placeholder="Chennai"
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Pickup State</label>
+                      <input
+                        type="text"
+                        value={sfxWarehouse.pickupState}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, pickupState: e.target.value })}
+                        placeholder="Tamil Nadu"
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Default Parcel Weight (kg)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        value={sfxWarehouse.defaultWeightKg}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, defaultWeightKg: Number(e.target.value) })}
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Shadowfax Service Tier</label>
+                      <select
+                        value={sfxWarehouse.orderService}
+                        onChange={(e) => setSfxWarehouse({ ...sfxWarehouse, orderService: e.target.value as 'Regular' | 'Surface' })}
+                        className="w-full p-2.5 bg-[#181818] border border-[#333] rounded-xl text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                      >
+                        <option value="Regular">Regular</option>
+                        <option value="Surface">Surface</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={sfxSaving}
+                      onClick={async () => {
+                        setSfxSaving(true);
+                        setSfxSaveMsg('Saving Shadowfax pickup warehouse...');
+                        const res = await saveShadowfaxWarehouseConfig(sfxWarehouse);
+                        setSfxSaving(false);
+                        setSfxWarehouse(res.warehouse);
+                        if (res.syncedToDb) {
+                          setSfxSaveMsg('✔ Warehouse saved & synced to Supabase!');
+                        } else {
+                          setSfxSaveMsg('Saved in browser. Run setup_razorpay_and_orders.sql in Supabase SQL Editor to sync across devices.');
+                        }
+                      }}
+                      className="bg-[#D4AF37] hover:bg-white text-black font-bold transition px-6 py-3 rounded-xl text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                    >
+                      {sfxSaving ? 'Saving...' : 'Save Warehouse Settings'}
+                    </button>
+                  </div>
+                  {sfxSaveMsg && (
+                    <p className="text-xs text-amber-300 font-mono">{sfxSaveMsg}</p>
+                  )}
+                </div>
               )}
             </div>
 
@@ -2602,9 +2860,117 @@ export const AdminPanel: React.FC = () => {
                   </div>
                 )}
 
-                {/* 3. Courier & Tracking Details */}
+                {/* 3. Courier & Tracking Details + Shadowfax 360 */}
                 <div className="space-y-3 pt-4 border-t border-[#333]">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase block tracking-wider">Step 3: Courier Tracking Info</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-gray-400 uppercase block tracking-wider">Step 3: Courier Tracking &amp; Shadowfax 360</span>
+                    {sfxStatus.configured && !selectedAdminOrder.trackingNumber && (
+                      <button
+                        type="button"
+                        disabled={sfxBookingOrder}
+                        onClick={async () => {
+                          setSfxBookingOrder(true);
+                          try {
+                            const res = await bookShadowfaxOrder(selectedAdminOrder, sfxWarehouse);
+                            if (!res.success || !res.awbNumber) {
+                              alert('Shadowfax Booking Failed: ' + (res.error || 'Unknown error'));
+                              return;
+                            }
+                            const awb = res.awbNumber;
+                            await adminUpdateTracking(selectedAdminOrder.id, awb, 'Shadowfax');
+                            await adminUpdateOrderStatus(selectedAdminOrder.id, 'Shipped', `Booked with Shadowfax 360 (AWB: ${awb})`);
+                            await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Shipped');
+
+                            if (selectedAdminOrder.customer?.email) {
+                              sendOrderStatusUpdateEmail({
+                                orderId: selectedAdminOrder.order_id,
+                                customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                                customerEmail: selectedAdminOrder.customer.email,
+                                status: 'Shipped',
+                                courierName: 'Shadowfax',
+                                trackingNumber: awb,
+                              });
+                            }
+
+                            setAdminCourierName('Shadowfax');
+                            setAdminTrackingNumber(awb);
+                            useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, {
+                              courierName: 'Shadowfax',
+                              trackingNumber: awb,
+                              orderStatus: 'Shipped',
+                            });
+                            setSelectedAdminOrder({
+                              ...selectedAdminOrder,
+                              courierName: 'Shadowfax',
+                              trackingNumber: awb,
+                              orderStatus: 'Shipped',
+                            });
+                            alert(`Shadowfax Pickup Booked! AWB: ${awb}. Customer notified via Gmail.`);
+                          } catch (err: any) {
+                            alert('Error booking Shadowfax shipment: ' + (err?.message || 'Unknown error'));
+                          } finally {
+                            setSfxBookingOrder(false);
+                          }
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>{sfxBookingOrder ? 'Booking Shadowfax...' : 'Book Pickup with Shadowfax 360'}</span>
+                      </button>
+                    )}
+
+                    {sfxStatus.configured && selectedAdminOrder.trackingNumber && (
+                      <button
+                        type="button"
+                        disabled={sfxSyncingTrack}
+                        onClick={async () => {
+                          setSfxSyncingTrack(true);
+                          try {
+                            const res = await trackShadowfaxAwb(selectedAdminOrder.trackingNumber);
+                            if (!res.success) {
+                              alert('Tracking Sync Failed: ' + (res.error || 'Could not fetch tracking'));
+                              return;
+                            }
+                            if (res.mappedStatus && res.mappedStatus !== selectedAdminOrder.orderStatus) {
+                              await adminUpdateOrderStatus(
+                                selectedAdminOrder.id,
+                                res.mappedStatus as any,
+                                `Synced from Shadowfax 360 (${res.rawStatus})`
+                              );
+                              useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, {
+                                orderStatus: res.mappedStatus as any,
+                                ...(res.mappedStatus === 'Delivered' ? { paymentStatus: 'Paid' } : {}),
+                              });
+                              setSelectedAdminOrder({
+                                ...selectedAdminOrder,
+                                orderStatus: res.mappedStatus,
+                                ...(res.mappedStatus === 'Delivered' ? { paymentStatus: 'Paid' } : {}),
+                              });
+                              if (selectedAdminOrder.customer?.email) {
+                                sendOrderStatusUpdateEmail({
+                                  orderId: selectedAdminOrder.order_id,
+                                  customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                                  customerEmail: selectedAdminOrder.customer.email,
+                                  status: res.mappedStatus,
+                                  courierName: selectedAdminOrder.courierName || 'Shadowfax',
+                                  trackingNumber: selectedAdminOrder.trackingNumber,
+                                });
+                              }
+                              alert(`Synced from Shadowfax: ${res.rawStatus} → Updated to ${res.mappedStatus}`);
+                            } else {
+                              alert(`Shadowfax Live Status: ${res.rawStatus || 'In Progress'}`);
+                            }
+                          } finally {
+                            setSfxSyncingTrack(false);
+                          }
+                        }}
+                        className="bg-[#222] hover:bg-[#333] text-emerald-300 border border-emerald-500/30 px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${sfxSyncingTrack ? 'animate-spin' : ''}`} />
+                        <span>{sfxSyncingTrack ? 'Syncing...' : 'Sync Shadowfax Status'}</span>
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[10px] text-gray-400 font-bold uppercase mb-1">Courier Name</label>
