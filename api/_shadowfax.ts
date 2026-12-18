@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { processEmailAction, type EmailEnvConfig } from './_email';
+import { processEmailAction, type EmailEnvConfig } from './_email.js';
 
 export interface ShadowfaxEnvConfig {
   token: string;
