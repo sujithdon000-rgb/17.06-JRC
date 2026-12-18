@@ -442,7 +442,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 }`}
               >
                 <Sparkles className="w-4 h-4 text-[#111]" />
-                <span>{isOutOfStock ? 'CURRENTLY UNAVAILABLE' : 'SECURE INSTANT BUY NOW (UPI / COD)'}</span>
+                <span>{isOutOfStock ? 'CURRENTLY UNAVAILABLE' : 'SECURE INSTANT BUY NOW (RAZORPAY / COD)'}</span>
               </button>
 
             </div>
