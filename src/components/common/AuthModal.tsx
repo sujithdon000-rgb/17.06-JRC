@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, Smartphone, Mail, ArrowRight, ShieldCheck,
+  X, Mail, ArrowRight, ShieldCheck,
   Lock, AlertCircle, CheckCircle, RefreshCw
 } from 'lucide-react';
-import { sendPhoneOtp, verifyPhoneOtp, sendEmailOtp, verifyEmailOtp, signInWithGoogle } from '../../lib/auth';
+import { sendEmailOtp, verifyEmailOtp, signInWithGoogle } from '../../lib/auth';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -12,17 +12,14 @@ interface AuthModalProps {
 }
 
 type AuthStep = 'input' | 'otp' | 'success' | 'magic_link_sent';
-type AuthMethod = 'mobile' | 'email';
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const [authMethod, setAuthMethod] = useState<AuthMethod>('mobile');
   const [inputValue, setInputValue] = useState('');
   const [step, setStep] = useState<AuthStep>('input');
   const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(0);
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -33,9 +30,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       setOtp(Array(6).fill(''));
       setError(null);
       setResendTimer(0);
-      setDevOtpHint(null);
     }
-  }, [isOpen, authMethod]);
+  }, [isOpen]);
 
   useEffect(() => {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
@@ -64,28 +60,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
     setLoading(true);
     try {
-      let result: { error: string | null; devOtp?: string };
-      if (authMethod === 'mobile') {
-        const phone = inputValue.replace(/\D/g, '');
-        if (phone.length < 10) {
-          setError('Please enter a valid 10-digit mobile number.');
-          setLoading(false);
-          return;
-        }
-        result = await sendPhoneOtp(phone);
-      } else {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inputValue)) {
-          setError('Please enter a valid email address.');
-          setLoading(false);
-          return;
-        }
-        result = await sendEmailOtp(inputValue);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inputValue)) {
+        setError('Please enter a valid email address.');
+        setLoading(false);
+        return;
       }
+      const result = await sendEmailOtp(inputValue);
 
       if (result.error) {
         setError(result.error);
       } else {
-        setDevOtpHint(result.devOtp || null);
         setStep('otp');
         setOtp(Array(6).fill(''));
         startResendTimer();
@@ -111,12 +95,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
     setLoading(true);
     try {
-      let result: { session: any; error: string | null };
-      if (authMethod === 'mobile') {
-        result = await verifyPhoneOtp(inputValue, token);
-      } else {
-        result = await verifyEmailOtp(inputValue, token);
-      }
+      const result = await verifyEmailOtp(inputValue, token);
 
       if (result.error) {
         setError(result.error);
@@ -176,12 +155,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setError(null);
     setLoading(true);
     try {
-      let result: { error: string | null; devOtp?: string };
-      if (authMethod === 'mobile') {
-        result = await sendPhoneOtp(inputValue);
-      } else {
-        result = await sendEmailOtp(inputValue);
-      }
+      const result = await sendEmailOtp(inputValue);
       if (result.error) {
         setError(result.error);
       } else {
@@ -231,45 +205,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             {/* ── INPUT STEP ─────────────────────────────────────── */}
             {step === 'input' && (
               <>
-                {/* Method Toggle */}
-                <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-2xl mb-6">
-                  {(['mobile', 'email'] as const).map((method) => (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => { setAuthMethod(method); setInputValue(''); setError(null); setOtp(Array(6).fill('')); }}
-                      className={`py-2.5 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition ${
-                        authMethod === method
-                          ? 'bg-[#111111] text-[#D4AF37] shadow-md'
-                          : 'text-gray-700 hover:text-black'
-                      }`}
-                    >
-                      {method === 'mobile'
-                        ? <><Smartphone className="w-4 h-4" /><span>MOBILE OTP</span></>
-                        : <><Mail className="w-4 h-4" /><span>EMAIL OTP</span></>
-                      }
-                    </button>
-                  ))}
+                <div className="mb-5 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-[#111]">
+                  <Mail className="w-4 h-4 text-[#D4AF37]" />
+                  <span>SIGN IN VIA EMAIL OTP OR GOOGLE</span>
                 </div>
 
                 <form onSubmit={handleSendOtp} className="space-y-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1.5 tracking-wider">
-                      {authMethod === 'mobile' ? 'MOBILE NUMBER' : 'EMAIL ADDRESS'}
+                      EMAIL ADDRESS
                     </label>
                     <div className="relative">
-                      {authMethod === 'mobile' && (
-                        <span className="absolute left-4 top-3 text-xs font-bold text-gray-500">+91</span>
-                      )}
                       <input
-                        type={authMethod === 'mobile' ? 'tel' : 'email'}
+                        type="email"
                         required
-                        placeholder={authMethod === 'mobile' ? '98765 43210' : 'you@example.com'}
+                        placeholder="you@example.com"
                         value={inputValue}
                         onChange={(e) => { setInputValue(e.target.value); setError(null); }}
-                        className={`w-full py-3 pr-4 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#D4AF37] focus:bg-white font-medium transition ${
-                          authMethod === 'mobile' ? 'pl-12' : 'pl-4'
-                        }`}
+                        className="w-full py-3 px-4 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#D4AF37] focus:bg-white font-medium transition"
                       />
                     </div>
                   </div>
@@ -349,38 +302,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   <p className="text-xs text-gray-500 mt-1">
                     Sent to{' '}
                     <span className="font-mono text-[#D4AF37] font-bold">
-                      {authMethod === 'mobile' ? `+91 ${inputValue}` : inputValue}
+                      {inputValue}
                     </span>
                   </p>
                   <button
                     onClick={() => { setStep('input'); setError(null); }}
                     className="text-[11px] text-amber-600 hover:underline font-bold mt-1"
                   >
-                    Change {authMethod === 'mobile' ? 'Mobile Number' : 'Email'}
+                    Change Email
                   </button>
                 </div>
 
                 <form onSubmit={handleVerifyOtp} className="space-y-5">
-                  {devOtpHint && (
-                    <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-xs text-amber-950 mb-3 space-y-1">
-                      <p className="font-bold text-amber-900 text-center">⚠️ Fast2SMS Website Verification Pending</p>
-                      <p className="text-[11px] text-gray-600 text-center">
-                        Fast2SMS requires 1-time KYC to send live SMS. For instant testing, your OTP is:
-                      </p>
-                      <div className="flex items-center justify-between bg-white border border-amber-200 rounded-xl px-3 py-1.5 mt-1">
-                        <span className="font-mono font-black text-sm tracking-widest text-black">{devOtpHint}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOtp(devOtpHint.split(''));
-                          }}
-                          className="bg-[#111] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-black font-bold text-[10px] px-2.5 py-1 rounded-lg transition cursor-pointer"
-                        >
-                          Auto-fill OTP
-                        </button>
-                      </div>
-                    </div>
-                  )}
                   {/* OTP inputs */}
                   <div className="flex justify-center gap-1.5 sm:gap-2">
                     {otp.map((digit, i) => (
@@ -456,7 +389,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           {/* Footer */}
           <div className="bg-gray-50 px-8 py-4 text-[11px] text-center text-gray-500 border-t border-gray-100 flex items-center justify-center gap-2 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Fast2SMS OTP & Google OAuth Secured</span>
+            <span>Email OTP &amp; Google OAuth Secured</span>
           </div>
 
         </motion.div>

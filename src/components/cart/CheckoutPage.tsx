@@ -9,7 +9,7 @@ import confetti from 'canvas-confetti';
 import { useStore } from '../../store/useStore';
 import { Address, PaymentMethodType } from '../../types';
 import { createOrder } from '../../lib/orders';
-import { sendFast2SmsOrderConfirmation, sendFast2SmsOwnerOrderAlert } from '../../lib/fast2sms';
+import { sendOrderConfirmationEmail } from '../../lib/email';
 import {
   fetchStorePaymentConfig,
   getLocalStorePaymentConfig,
@@ -242,24 +242,32 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       setPlacedPaymentId(razorpayPaymentId || '');
       setIsPlaced(true);
 
-      // Trigger Fast2SMS Order Confirmation SMS & optional Owner Alert SMS
+      // Trigger Gmail Order Confirmation Email (to Customer & Store Owner)
       try {
-        const smsRes = await sendFast2SmsOrderConfirmation(cleanMob, orderId, amountPayable, fullName.trim());
-        setSmsConfirmationSent(Boolean(smsRes?.success));
-      } catch (smsErr) {
-        console.warn('Fast2SMS order confirmation failed to dispatch:', smsErr);
-        setSmsConfirmationSent(false);
-      }
-
-      if (paymentConfig.ownerAlertMobile) {
-        sendFast2SmsOwnerOrderAlert(
-          paymentConfig.ownerAlertMobile,
+        const emailRes = await sendOrderConfirmationEmail({
           orderId,
-          amountPayable,
-          fullName.trim(),
-          cleanMob,
-          paymentMethod
-        ).catch(() => {});
+          customerName: fullName.trim(),
+          customerEmail: email.trim(),
+          customerMobile: cleanMob,
+          customerAddress: `${addressLine.trim()}, ${city.trim()}, ${state.trim()} - ${pincode.trim()}`,
+          paymentMethod,
+          paymentId: razorpayPaymentId,
+          subtotal,
+          discount: totalDiscount,
+          shippingFee,
+          totalAmount: amountPayable,
+          items: cart.map((item) => ({
+            name: item.product.name,
+            size: item.selectedSize,
+            color: item.selectedColor,
+            quantity: item.quantity,
+            price: item.product.offer_price,
+          })),
+        });
+        setSmsConfirmationSent(Boolean(emailRes?.customerEmailSent || emailRes?.success));
+      } catch (emailErr) {
+        console.warn('Order confirmation email failed to dispatch:', emailErr);
+        setSmsConfirmationSent(false);
       }
 
       confetti({
@@ -323,11 +331,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               <p className="text-emerald-400">✔ <strong>Order Confirmed</strong> — COD order accepted. Pay at delivery.</p>
             )}
             <div className="flex items-center gap-2 text-[#D4AF37] text-[11px] pt-2 border-t border-[#222]">
-              <span>📱</span>
+              <span>📧</span>
               <span>
                 {smsConfirmationSent
-                  ? <>Fast2SMS Confirmation SMS sent to <strong>+91 {mobile.replace(/\D/g, '').slice(-10)}</strong>.</>
-                  : <>Order saved securely under <strong>+91 {mobile.replace(/\D/g, '').slice(-10)}</strong>. Track anytime in your dashboard.</>}
+                  ? <>Order Confirmation Email sent to <strong>{email.trim()}</strong>.</>
+                  : <>Order saved securely under <strong>{email.trim() || `+91 ${mobile.replace(/\D/g, '').slice(-10)}`}</strong>. Track anytime in your dashboard.</>}
               </span>
             </div>
           </div>

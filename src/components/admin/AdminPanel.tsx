@@ -21,7 +21,7 @@ import {
   Lock,
   Clock,
   Truck,
-  Smartphone,
+  Mail,
   Key,
   RefreshCw,
   CreditCard,
@@ -47,13 +47,12 @@ import {
   subscribeToAdminOrders,
 } from '../../lib/orders';
 import { uploadProductImage, uploadProductVideo } from '../../lib/storage';
-import { 
-  sendFast2SmsOrderStatusUpdate, 
-  getFast2SmsApiKey, 
-  setFast2SmsApiKey, 
-  getFast2SmsWalletBalance, 
-  testFast2SmsApi 
-} from '../../lib/fast2sms';
+import {
+  fetchEmailGatewayStatus,
+  sendOrderStatusUpdateEmail,
+  sendTestGatewayEmail,
+  type EmailGatewayStatus,
+} from '../../lib/email';
 import {
   fetchStorePaymentConfig,
   getLocalStorePaymentConfig,
@@ -159,12 +158,14 @@ export const AdminPanel: React.FC = () => {
   // Admin tab state
   const [adminTab, setAdminTab] = useState<'dashboard' | 'products' | 'categories' | 'banners' | 'orders' | 'returns' | 'offers'>('dashboard');
 
-  // Fast2SMS Gateway state
-  const [fast2SmsKeyInput, setFast2SmsKeyInput] = useState<string>(getFast2SmsApiKey());
-  const [fast2SmsBalance, setFast2SmsBalance] = useState<number | null>(null);
-  const [fast2SmsLoading, setFast2SmsLoading] = useState<boolean>(false);
-  const [fast2SmsStatusMsg, setFast2SmsStatusMsg] = useState<string | null>(null);
-  const [fast2SmsShowKeyEdit, setFast2SmsShowKeyEdit] = useState<boolean>(false);
+  // Gmail Email Gateway state
+  const [emailStatus, setEmailStatus] = useState<EmailGatewayStatus>({
+    configured: false,
+    senderEmail: '',
+    ownerAlertEmail: '',
+  });
+  const [emailTesting, setEmailTesting] = useState<boolean>(false);
+  const [emailTestMsg, setEmailTestMsg] = useState<string | null>(null);
 
   // Razorpay Gateway & Store Settings state
   const initialPaymentCfg = getLocalStorePaymentConfig();
@@ -205,22 +206,13 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const checkFast2SmsBalance = async () => {
-    const key = getFast2SmsApiKey();
-    if (!key) return;
-    setFast2SmsLoading(true);
-    try {
-      const res = await getFast2SmsWalletBalance();
-      if (res.success && res.balance !== undefined) {
-        setFast2SmsBalance(res.balance);
-      }
-    } catch {} finally {
-      setFast2SmsLoading(false);
-    }
+  const refreshEmailStatus = async () => {
+    const status = await fetchEmailGatewayStatus();
+    setEmailStatus(status);
   };
 
   useEffect(() => {
-    checkFast2SmsBalance();
+    refreshEmailStatus();
   }, []);
 
   useEffect(() => {
@@ -957,131 +949,87 @@ export const AdminPanel: React.FC = () => {
               )}
             </div>
 
-            {/* FAST2SMS GATEWAY INTEGRATION & LIVE WALLET CARD */}
+            {/* GMAIL EMAIL GATEWAY INTEGRATION CARD */}
             <div className="bg-[#1A1A1A] rounded-3xl p-8 border border-[#2A2A2A] relative overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-                <div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-[#D4AF37]">
-                      <Smartphone className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="font-cinzel text-lg font-bold text-white flex items-center gap-2">
-                        <span>FAST2SMS GATEWAY INTEGRATION</span>
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider ${
-                          getFast2SmsApiKey() ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
-                        }`}>
-                          {getFast2SmsApiKey() ? '● Connected' : '○ API Key Required'}
-                        </span>
-                      </h3>
-                      <p className="text-xs text-gray-400 mt-0.5">Automated SMS for Phone OTP Login, Order Confirmations, and Dispatch Tracking</p>
-                    </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-[#D4AF37]">
+                    <Mail className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-cinzel text-lg font-bold text-white flex flex-wrap items-center gap-2">
+                      <span>GMAIL EMAIL GATEWAY INTEGRATION</span>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider ${
+                        emailStatus.configured ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
+                      }`}>
+                        {emailStatus.configured ? '● Connected' : '○ Server Env Required'}
+                      </span>
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">Automated Gmail Order Confirmations, Tracking AWB Updates &amp; Store Owner Alerts (Free up to 500/day)</p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={checkFast2SmsBalance}
-                    disabled={fast2SmsLoading}
+                    onClick={refreshEmailStatus}
                     className="bg-[#222] hover:bg-[#333] text-gray-300 transition px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer border border-[#333]"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${fast2SmsLoading ? 'animate-spin' : ''}`} />
-                    <span>Refresh Balance</span>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Check Status</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFast2SmsShowKeyEdit(!fast2SmsShowKeyEdit)}
-                    className="bg-[#111] hover:bg-[#222] text-[#D4AF37] border border-[#D4AF37]/40 transition px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                    disabled={emailTesting || !emailStatus.configured}
+                    onClick={async () => {
+                      setEmailTesting(true);
+                      setEmailTestMsg('Sending test email via Gmail SMTP...');
+                      const res = await sendTestGatewayEmail();
+                      setEmailTesting(false);
+                      if (res.success) {
+                        setEmailTestMsg('✔ ' + (res.message || 'Test email sent!'));
+                      } else {
+                        setEmailTestMsg('✖ ' + (res.error || 'Failed to send test email.'));
+                      }
+                    }}
+                    className="bg-[#D4AF37] hover:bg-white text-black transition px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
-                    <Key className="w-3.5 h-3.5" />
-                    <span>{fast2SmsShowKeyEdit ? 'Hide Config' : 'Configure API Key'}</span>
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>{emailTesting ? 'Sending...' : 'Send Test Email'}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Status and Metrics Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                {/* Wallet Balance */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
                 <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">FAST2SMS WALLET BALANCE</span>
-                  <div className="text-2xl font-black text-[#D4AF37] font-mono mt-1">
-                    {fast2SmsBalance !== null ? `₹${fast2SmsBalance.toFixed(2)}` : (getFast2SmsApiKey() ? 'Fetching...' : 'Not Configured')}
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">SENDER GMAIL ACCOUNT</span>
+                  <div className="text-sm font-bold text-[#D4AF37] font-mono mt-1.5 truncate">
+                    {emailStatus.senderEmail || 'Not Configured'}
                   </div>
-                  <span className="text-[10px] text-emerald-400 font-semibold block mt-1">Direct Fast2SMS INR Balance</span>
+                  <span className="text-[10px] text-emerald-400 font-semibold block mt-1">Secured in server environment</span>
                 </div>
 
-                {/* Active Routes */}
                 <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">ACTIVE SMS ROUTES</span>
-                  <div className="text-xs font-bold text-white mt-1.5 flex flex-col gap-1 font-mono">
-                    <span className="text-yellow-400 font-semibold">⚡ Route "otp": 6-Digit OTP SMS</span>
-                    <span className="text-blue-400 font-semibold">📦 Route "q": Order & Courier SMS</span>
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">OWNER NEW-ORDER ALERT INBOX</span>
+                  <div className="text-sm font-bold text-white font-mono mt-1.5 truncate">
+                    {emailStatus.ownerAlertEmail || 'Not Configured'}
                   </div>
-                  <span className="text-[10px] text-gray-400 font-semibold block mt-1">Instant delivery to all Indian numbers</span>
+                  <span className="text-[10px] text-gray-400 font-semibold block mt-1">Receives instant email on every order</span>
                 </div>
 
-                {/* DLT Exemption */}
                 <div className="bg-[#111] p-5 rounded-2xl border border-[#2A2A2A]">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">DLT REGISTRATION STATUS</span>
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">FREE GMAIL QUOTA</span>
                   <div className="text-sm font-bold text-emerald-400 mt-1.5 font-mono">
-                    ✔ No DLT Needed
+                    ✔ 500 Emails / Day Free
                   </div>
                   <span className="text-[10px] text-gray-400 font-semibold block mt-1">
-                    Uses Fast2SMS Quick Route & OTP Route directly
+                    No SMS fees • Customer + Owner emails
                   </span>
                 </div>
               </div>
 
-              {/* API Key Configuration Dropdown Form */}
-              {fast2SmsShowKeyEdit && (
-                <div className="bg-[#111] p-6 rounded-2xl border border-[#D4AF37]/30 mb-2 space-y-4">
-                  <div className="flex justify-between items-center">
-                    <h4 className="font-cinzel text-xs font-bold text-[#D4AF37] uppercase tracking-wider">Fast2SMS Dev API Key Settings</h4>
-                    <span className="text-[10px] text-gray-400">Available at fast2sms.com &gt; Dev API</span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <input
-                      type="text"
-                      placeholder="Paste your Fast2SMS API Key here"
-                      value={fast2SmsKeyInput}
-                      onChange={(e) => setFast2SmsKeyInput(e.target.value)}
-                      className="flex-1 p-3 bg-[#181818] border border-[#333] rounded-xl text-xs font-mono text-white focus:border-[#D4AF37] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const trimmed = fast2SmsKeyInput.trim();
-                        if (!trimmed) {
-                          alert('Please enter an API Key.');
-                          return;
-                        }
-                        setFast2SmsLoading(true);
-                        setFast2SmsStatusMsg('Testing API Key with Fast2SMS...');
-                        const test = await testFast2SmsApi(trimmed);
-                        setFast2SmsLoading(false);
-                        setFast2SmsStatusMsg(test.message);
-                        if (test.success) {
-                          setFast2SmsApiKey(trimmed);
-                          if (test.balance !== undefined) setFast2SmsBalance(test.balance);
-                          alert('Fast2SMS Connected Successfully! ' + test.message);
-                        } else {
-                          alert('Connection Test Failed: ' + test.message);
-                        }
-                      }}
-                      disabled={fast2SmsLoading}
-                      className="bg-[#D4AF37] hover:bg-white text-black font-bold transition px-6 py-3 rounded-xl text-xs uppercase tracking-wider cursor-pointer whitespace-nowrap"
-                    >
-                      {fast2SmsLoading ? 'Testing...' : 'Save & Test API Key'}
-                    </button>
-                  </div>
-                  {fast2SmsStatusMsg && (
-                    <p className="text-xs text-amber-300 font-mono">{fast2SmsStatusMsg}</p>
-                  )}
-                  <p className="text-[11px] text-gray-400">
-                    Your key is saved locally in this browser and applied to all customer OTPs and order dispatches. You can also save it in <code className="text-gray-300 bg-[#222] px-1 py-0.5 rounded">.env</code> as <code className="text-[#D4AF37] bg-[#222] px-1 py-0.5 rounded">VITE_FAST2SMS_API_KEY</code>.
-                  </p>
-                </div>
+              {emailTestMsg && (
+                <p className="text-xs text-amber-300 font-mono mt-3">{emailTestMsg}</p>
               )}
             </div>
 
@@ -2469,10 +2417,15 @@ export const AdminPanel: React.FC = () => {
                             // Notify customer in database
                             await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Payment Approved');
                             
-                            // Send Fast2SMS Status Update SMS
-                            const customerPhone = selectedAdminOrder.customer?.mobile || selectedAdminOrder.customer_mobile;
-                            if (customerPhone) {
-                              sendFast2SmsOrderStatusUpdate(customerPhone, selectedAdminOrder.order_id, 'Payment Approved');
+                            // Send Status Update Email via Gmail
+                            const customerEmail = selectedAdminOrder.customer?.email;
+                            if (customerEmail) {
+                              sendOrderStatusUpdateEmail({
+                                orderId: selectedAdminOrder.order_id,
+                                customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                                customerEmail,
+                                status: 'Payment Approved',
+                              });
                             }
 
                             useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, {
@@ -2484,7 +2437,7 @@ export const AdminPanel: React.FC = () => {
                               paymentStatus: 'Payment Approved',
                               orderStatus: 'Processing'
                             });
-                            alert('Payment Verification Successful! Notification & Fast2SMS sent to customer.');
+                            alert('Payment Verification Successful! Notification & Email sent to customer.');
                           } catch (e: any) {
                             alert('Failed to approve payment: ' + e.message);
                           }
@@ -2567,11 +2520,15 @@ export const AdminPanel: React.FC = () => {
                             await adminUpdateOrderStatus(selectedAdminOrder.id, 'Shipped', 'Order shipped out by Admin');
                             await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Shipped');
                             
-                            // Send Fast2SMS Shipped SMS
-                            const customerPhone = selectedAdminOrder.customer?.mobile || selectedAdminOrder.customer_mobile;
-                            if (customerPhone) {
-                              sendFast2SmsOrderStatusUpdate(customerPhone, selectedAdminOrder.order_id, 'Shipped', {
-                                courier: selectedAdminOrder.courierName || adminCourierName,
+                            // Send Shipped Email via Gmail
+                            const customerEmail = selectedAdminOrder.customer?.email;
+                            if (customerEmail) {
+                              sendOrderStatusUpdateEmail({
+                                orderId: selectedAdminOrder.order_id,
+                                customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                                customerEmail,
+                                status: 'Shipped',
+                                courierName: selectedAdminOrder.courierName || adminCourierName,
                                 trackingNumber: selectedAdminOrder.trackingNumber || adminTrackingNumber,
                               });
                             }
@@ -2583,7 +2540,7 @@ export const AdminPanel: React.FC = () => {
                               ...selectedAdminOrder,
                               orderStatus: 'Shipped'
                             });
-                            alert('Order marked as Shipped! Customer notified via In-App & Fast2SMS.');
+                            alert('Order marked as Shipped! Customer notified via In-App & Gmail.');
                           } catch (e: any) {
                             alert('Error updating status: ' + e.message);
                           }
@@ -2606,10 +2563,15 @@ export const AdminPanel: React.FC = () => {
                             await adminUpdateOrderStatus(selectedAdminOrder.id, 'Delivered', 'Order marked delivered (delivery partner update)');
                             await notifyCustomerOnStatusChange(selectedAdminOrder.user_id, selectedAdminOrder.id, selectedAdminOrder.order_id, 'Delivered');
                             
-                            // Send Fast2SMS Delivered SMS
-                            const customerPhone = selectedAdminOrder.customer?.mobile || selectedAdminOrder.customer_mobile;
-                            if (customerPhone) {
-                              sendFast2SmsOrderStatusUpdate(customerPhone, selectedAdminOrder.order_id, 'Delivered');
+                            // Send Delivered Email via Gmail
+                            const customerEmail = selectedAdminOrder.customer?.email;
+                            if (customerEmail) {
+                              sendOrderStatusUpdateEmail({
+                                orderId: selectedAdminOrder.order_id,
+                                customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                                customerEmail,
+                                status: 'Delivered',
+                              });
                             }
 
                             useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, {
@@ -2621,7 +2583,7 @@ export const AdminPanel: React.FC = () => {
                               orderStatus: 'Delivered',
                               paymentStatus: 'Paid'
                             });
-                            alert('Order marked as Delivered (Delivery Partner Confirmed). Customer notified via In-App & Fast2SMS.');
+                            alert('Order marked as Delivered (Delivery Partner Confirmed). Customer notified via In-App & Gmail.');
                           } catch (e: any) {
                             alert('Error updating status: ' + e.message);
                           }
@@ -2678,11 +2640,15 @@ export const AdminPanel: React.FC = () => {
 
                         await adminUpdateTracking(selectedAdminOrder.id, tracking, courier);
 
-                        // Send Fast2SMS Tracking Info SMS
-                        const customerPhone = selectedAdminOrder.customer?.mobile || selectedAdminOrder.customer_mobile;
-                        if (customerPhone) {
-                          sendFast2SmsOrderStatusUpdate(customerPhone, selectedAdminOrder.order_id, 'Shipped', {
-                            courier,
+                        // Send Tracking Info Email via Gmail
+                        const customerEmail = selectedAdminOrder.customer?.email;
+                        if (customerEmail) {
+                          sendOrderStatusUpdateEmail({
+                            orderId: selectedAdminOrder.order_id,
+                            customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                            customerEmail,
+                            status: 'Shipped',
+                            courierName: courier,
                             trackingNumber: tracking,
                           });
                         }
@@ -2696,7 +2662,7 @@ export const AdminPanel: React.FC = () => {
                           trackingNumber: tracking,
                           courierName: courier,
                         });
-                        alert('Courier tracking details updated successfully! Customer notified via Fast2SMS.');
+                        alert('Courier tracking details updated successfully! Customer notified via Gmail.');
                       } catch (e: any) {
                         alert('Failed to save tracking details: ' + e.message);
                       }
