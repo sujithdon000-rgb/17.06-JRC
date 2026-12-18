@@ -7,6 +7,7 @@ import { getEmailGatewayPublicStatus, processEmailAction } from "./api/_email";
 import {
   checkShadowfaxServiceability,
   createShadowfaxForwardOrder,
+  createShadowfaxReversePickup,
   getShadowfaxPublicStatus,
   processShadowfaxWebhook,
   trackShadowfaxOrder,
@@ -111,6 +112,12 @@ function localApiMiddleware(mode: string): Plugin {
           }
           if (body.action === "create_order") {
             const result = await createShadowfaxForwardOrder(body.order, body.warehouse, shadowfaxOverride);
+            res.statusCode = result.statusCode;
+            res.end(JSON.stringify(result.payload));
+            return;
+          }
+          if (body.action === "reverse_pickup") {
+            const result = await createShadowfaxReversePickup(body.reverseRequest, body.warehouse, shadowfaxOverride);
             res.statusCode = result.statusCode;
             res.end(JSON.stringify(result.payload));
             return;

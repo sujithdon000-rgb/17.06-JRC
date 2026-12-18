@@ -17,6 +17,7 @@ import {
   validateRazorpayKeyId,
   type StorePaymentConfig,
 } from '../../lib/razorpay';
+import { checkShadowfaxPincode } from '../../lib/shadowfax';
 
 interface CheckoutPageProps {
   onNavigateHome: () => void;
@@ -49,10 +50,46 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   // Store payment / Razorpay config
   const [paymentConfig, setPaymentConfig] = useState<StorePaymentConfig>(getLocalStorePaymentConfig);
+  const [pincodeCheckStatus, setPincodeCheckStatus] = useState<{
+    checking: boolean;
+    checkedPin?: string;
+    serviceable?: boolean;
+    services?: string[];
+  }>({ checking: false });
 
   useEffect(() => {
     fetchStorePaymentConfig().then(setPaymentConfig).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const cleanPin = pincode.replace(/\D/g, '').slice(0, 6);
+    if (cleanPin.length !== 6) {
+      setPincodeCheckStatus({ checking: false });
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setPincodeCheckStatus({ checking: true, checkedPin: cleanPin });
+      const res = await checkShadowfaxPincode(cleanPin);
+      if (cancelled) return;
+      if (res.success) {
+        setPincodeCheckStatus({
+          checking: false,
+          checkedPin: cleanPin,
+          serviceable: res.serviceable,
+          services: res.services,
+        });
+      } else {
+        setPincodeCheckStatus({ checking: false });
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [pincode]);
 
   if (cart.length === 0 && !isPlaced) {
     return (
@@ -417,8 +454,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">Pincode *</label>
-                  <input type="text" required placeholder="110001" value={pincode} onChange={e => setPincode(e.target.value)}
+                  <input type="text" required maxLength={6} placeholder="110001" value={pincode} onChange={e => setPincode(e.target.value.replace(/\D/g, ''))}
                     className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl text-sm font-mono focus:outline-none focus:border-[#D4AF37] focus:bg-white transition" />
+                  {pincodeCheckStatus.checking && (
+                    <p className="text-[11px] text-gray-500 mt-1.5">Checking Shadowfax delivery availability...</p>
+                  )}
+                  {!pincodeCheckStatus.checking && pincodeCheckStatus.checkedPin && pincodeCheckStatus.serviceable === true && (
+                    <p className="text-[11px] text-emerald-600 font-semibold mt-1.5">
+                      ✔ Shadowfax Express Delivery available to {pincodeCheckStatus.checkedPin}
+                    </p>
+                  )}
+                  {!pincodeCheckStatus.checking && pincodeCheckStatus.checkedPin && pincodeCheckStatus.serviceable === false && (
+                    <p className="text-[11px] text-amber-600 font-semibold mt-1.5">
+                      ⚠ Pincode {pincodeCheckStatus.checkedPin} is outside standard Shadowfax coverage. Please verify your pincode.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

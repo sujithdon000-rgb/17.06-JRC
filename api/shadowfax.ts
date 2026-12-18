@@ -1,6 +1,7 @@
 import {
   checkShadowfaxServiceability,
   createShadowfaxForwardOrder,
+  createShadowfaxReversePickup,
   getShadowfaxPublicStatus,
   trackShadowfaxOrder,
 } from './_shadowfax';
@@ -29,6 +30,12 @@ export default async function handler(req: any, res: any) {
 
     if (body.action === 'create_order') {
       const result = await createShadowfaxForwardOrder(body.order, body.warehouse);
+      res.status(result.statusCode).json(result.payload);
+      return;
+    }
+
+    if (body.action === 'reverse_pickup') {
+      const result = await createShadowfaxReversePickup(body.reverseRequest, body.warehouse);
       res.status(result.statusCode).json(result.payload);
       return;
     }

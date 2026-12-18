@@ -55,6 +55,7 @@ import {
 } from '../../lib/email';
 import {
   bookShadowfaxOrder,
+  bookShadowfaxReversePickup,
   checkShadowfaxPincode,
   fetchShadowfaxGatewayStatus,
   fetchShadowfaxWarehouseConfig,
@@ -1984,15 +1985,51 @@ export const AdminPanel: React.FC = () => {
                           </button>
                         </div>
 
-                        {/* Extra pickup button for Delivery Partner */}
+                        {/* Extra pickup button for Shadowfax 360 Reverse Pickup */}
                         <button
                           onClick={async () => {
                             try {
-                              await adminUpdateReturnStatus(ret.returnId, 'Approved', 'Courier Pickup assigned to Delivery Partner.');
+                              let note = 'Courier Pickup assigned to Delivery Partner.';
+                              const linkedOrder = orders.find(o => o.order_id === ret.order_id);
+
+                              if (sfxStatus.configured && linkedOrder && sfxWarehouse.pickupPincode) {
+                                const revRes = await bookShadowfaxReversePickup(
+                                  {
+                                    returnId: ret.returnId,
+                                    orderId: ret.order_id,
+                                    productName: ret.productName,
+                                    totalAmount: linkedOrder.totalAmount,
+                                    customer: {
+                                      fullName: ret.customerName || linkedOrder.customer.fullName,
+                                      mobile: ret.customerMobile || linkedOrder.customer.mobile,
+                                      addressLine: linkedOrder.customer.addressLine,
+                                      city: linkedOrder.customer.city,
+                                      state: linkedOrder.customer.state,
+                                      pincode: linkedOrder.customer.pincode,
+                                    },
+                                  },
+                                  sfxWarehouse
+                                );
+                                if (!revRes.success || !revRes.awbNumber) {
+                                  alert('Shadowfax Reverse Pickup Error: ' + (revRes.error || 'Could not book reverse pickup'));
+                                  return;
+                                }
+                                note = `Shadowfax 360 Reverse Pickup Booked (AWB: ${revRes.awbNumber})`;
+                              }
+
+                              await adminUpdateReturnStatus(ret.returnId, 'Approved', note);
                               useStore.setState({
-                                  returns: returns.map(r => r.returnId === ret.returnId ? { ...r, status: 'Approved' as any, adminNote: 'Courier Pickup assigned to Delivery Partner.' } : r)
+                                returns: returns.map(r => r.returnId === ret.returnId ? { ...r, status: 'Approved' as any, adminNote: note } : r),
+                              });
+                              if (ret.customerEmail) {
+                                sendOrderStatusUpdateEmail({
+                                  orderId: ret.order_id,
+                                  customerName: ret.customerName,
+                                  customerEmail: ret.customerEmail,
+                                  status: `Return Pickup Scheduled (${note})`,
                                 });
-                              alert('Delivery Partner assigned for pickup successfully!');
+                              }
+                              alert(note);
                             } catch (e: any) {
                               alert('Failed to assign pickup: ' + e.message);
                             }
@@ -2000,7 +2037,7 @@ export const AdminPanel: React.FC = () => {
                           className="w-full bg-[#D4AF37] hover:bg-white text-black transition py-2 rounded-xl text-xs font-black tracking-widest uppercase cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <Truck className="w-4 h-4" />
-                          <span>Assign Delivery Partner Pickup</span>
+                          <span>{sfxStatus.configured ? 'Book Shadowfax Reverse Pickup' : 'Assign Delivery Partner Pickup'}</span>
                         </button>
 
                       </div>

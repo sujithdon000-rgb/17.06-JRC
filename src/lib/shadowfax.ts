@@ -197,6 +197,39 @@ export async function bookShadowfaxOrder(
   }
 }
 
+export async function bookShadowfaxReversePickup(
+  params: {
+    returnId: string;
+    orderId: string;
+    productName: string;
+    totalAmount: number;
+    customer: {
+      fullName: string;
+      mobile: string;
+      addressLine: string;
+      city: string;
+      state?: string;
+      pincode: string;
+    };
+  },
+  warehouse: ShadowfaxWarehouseConfig
+): Promise<{ success: boolean; awbNumber?: string; message?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/shadowfax', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'reverse_pickup',
+        reverseRequest: params,
+        warehouse,
+      }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Shadowfax reverse pickup request failed.' };
+  }
+}
+
 export async function trackShadowfaxAwb(
   awbNumber: string
 ): Promise<{ success: boolean; awbNumber?: string; rawStatus?: string; mappedStatus?: string | null; error?: string }> {

@@ -259,6 +259,117 @@ export async function createShadowfaxForwardOrder(
   }
 }
 
+export async function createShadowfaxReversePickup(
+  input: {
+    returnId: string;
+    orderId: string;
+    productName: string;
+    totalAmount: number;
+    customer: {
+      fullName: string;
+      mobile: string;
+      addressLine: string;
+      city: string;
+      state?: string;
+      pincode: string;
+    };
+  },
+  warehouse: ShadowfaxWarehousePayload,
+  override?: Partial<ShadowfaxEnvConfig>
+) {
+  const cfg = getConfig(override);
+  if (!cfg.token) {
+    return { statusCode: 500, payload: { success: false, error: 'SHADOWFAX_API_TOKEN is not configured on the server.' } };
+  }
+
+  const pickupPin = (warehouse.pickupPincode || '').replace(/\D/g, '').slice(0, 6);
+  const customerPin = (input.customer?.pincode || '').replace(/\D/g, '').slice(0, 6);
+
+  if (!warehouse.pickupName?.trim() || !warehouse.pickupAddress?.trim() || !warehouse.pickupCity?.trim() || pickupPin.length !== 6) {
+    return {
+      statusCode: 400,
+      payload: {
+        success: false,
+        error: 'Please configure and save your Pickup Warehouse details in Admin Panel → Shadowfax 360 first.',
+      },
+    };
+  }
+
+  if (customerPin.length !== 6) {
+    return { statusCode: 400, payload: { success: false, error: 'Customer delivery pincode is missing or invalid.' } };
+  }
+
+  const sfxBody = {
+    customer_details: {
+      name: input.customer.fullName || 'Customer',
+      phone: (input.customer.mobile || '').replace(/\D/g, '').slice(-10),
+      address_line_1: input.customer.addressLine,
+      city: input.customer.city,
+      state: input.customer.state || '',
+      pincode: customerPin,
+    },
+    return_details: {
+      return_type: 'RTS',
+      name: warehouse.pickupName,
+      phone: (warehouse.pickupContact || '').replace(/\D/g, '').slice(-10),
+      address_line_1: warehouse.pickupAddress,
+      city: warehouse.pickupCity,
+      state: warehouse.pickupState || '',
+      pincode: pickupPin,
+    },
+    order_details: {
+      client_order_id: input.returnId || input.orderId,
+      order_date: new Date().toISOString(),
+      payment_mode: 'prepaid',
+      total_amount: Number(input.totalAmount || 0),
+    },
+    sku_details: [
+      {
+        sku_code: input.orderId,
+        name: input.productName || 'Apparel Return',
+        selling_price: Number(input.totalAmount || 0),
+        quantity: 1,
+        weight: Number(warehouse.defaultWeightKg || 0.5),
+      },
+    ],
+  };
+
+  try {
+    const res = await fetch(`${cfg.baseUrl}/api/v1/clients/pickup/orders/`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Token ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(sfxBody),
+    });
+
+    const data: any = await res.json();
+    const rootMsg = String(data?.message || '').toLowerCase();
+    const awbNumber = data?.data?.awb_number || data?.awb_number || data?.data?.sfx_order_id || '';
+
+    if (!res.ok || rootMsg === 'failure' || !awbNumber) {
+      const errDetail =
+        data?.errors
+          ? (typeof data.errors === 'string' ? data.errors : JSON.stringify(data.errors))
+          : (data?.message || 'Shadowfax reverse pickup request failed.');
+      return { statusCode: 400, payload: { success: false, error: errDetail, raw: data } };
+    }
+
+    return {
+      statusCode: 200,
+      payload: {
+        success: true,
+        awbNumber: String(awbNumber),
+        message: 'Reverse pickup booked with Shadowfax 360.',
+        raw: data,
+      },
+    };
+  } catch (err: any) {
+    return { statusCode: 500, payload: { success: false, error: err?.message || 'Shadowfax reverse pickup failed.' } };
+  }
+}
+
 export async function trackShadowfaxOrder(
   awbNumber: string,
   override?: Partial<ShadowfaxEnvConfig>
