@@ -1,4 +1,5 @@
 import {
+  cancelShadowfaxOrder,
   checkShadowfaxServiceability,
   createShadowfaxForwardOrder,
   createShadowfaxReversePickup,
@@ -42,6 +43,12 @@ export default async function handler(req: any, res: any) {
 
     if (body.action === 'track') {
       const result = await trackShadowfaxOrder(body.awbNumber || '');
+      res.status(result.statusCode).json(result.payload);
+      return;
+    }
+
+    if (body.action === 'cancel') {
+      const result = await cancelShadowfaxOrder(body.requestId || '', body.cancelRemarks);
       res.status(result.statusCode).json(result.payload);
       return;
     }

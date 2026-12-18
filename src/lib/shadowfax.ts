@@ -22,11 +22,11 @@ const WAREHOUSE_STORAGE_KEY = 'jrc_shadowfax_warehouse';
 
 const DEFAULT_WAREHOUSE: ShadowfaxWarehouseConfig = {
   pickupName: 'Jeev Ruthi Collections',
-  pickupContact: '',
-  pickupAddress: '',
-  pickupCity: '',
-  pickupState: '',
-  pickupPincode: '',
+  pickupContact: '9043551819',
+  pickupAddress: 'No.5/5 Arunachalam nagar 4th link street, karambakkam, porur',
+  pickupCity: 'Chennai',
+  pickupState: 'Tamil Nadu',
+  pickupPincode: '600116',
   defaultWeightKg: 0.5,
   orderService: 'Regular',
 };
@@ -227,6 +227,22 @@ export async function bookShadowfaxReversePickup(
     return await res.json();
   } catch (err: any) {
     return { success: false, error: err?.message || 'Shadowfax reverse pickup request failed.' };
+  }
+}
+
+export async function cancelShadowfaxOrderApi(
+  requestId: string,
+  cancelRemarks?: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/shadowfax', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cancel', requestId, cancelRemarks }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Shadowfax cancel request failed.' };
   }
 }
 

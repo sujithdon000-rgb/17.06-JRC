@@ -56,6 +56,7 @@ import {
 import {
   bookShadowfaxOrder,
   bookShadowfaxReversePickup,
+  cancelShadowfaxOrderApi,
   checkShadowfaxPincode,
   fetchShadowfaxGatewayStatus,
   fetchShadowfaxWarehouseConfig,
@@ -1158,6 +1159,15 @@ export const AdminPanel: React.FC = () => {
                   )}
                 </div>
               </div>
+
+              {!sfxStatus.configured && (
+                <div className="bg-amber-500/10 border border-amber-400/30 rounded-2xl p-4 mb-4 text-xs text-amber-200 space-y-1.5">
+                  <p className="font-bold text-amber-300">⚠ Live Server Token Not Configured on This Hosting</p>
+                  <p className="text-[11px] text-gray-300">
+                    If this is deployed on <strong>Vercel</strong>, add <code className="bg-black/40 px-1.5 py-0.5 rounded text-[#D4AF37]">SHADOWFAX_API_TOKEN</code> and <code className="bg-black/40 px-1.5 py-0.5 rounded text-[#D4AF37]">SHADOWFAX_ENV=production</code> inside <strong>Vercel Dashboard → Settings → Environment Variables</strong> and redeploy.
+                  </p>
+                </div>
+              )}
 
               {sfxShowConfig && (
                 <div className="bg-[#111] p-6 rounded-2xl border border-[#D4AF37]/30 space-y-4 mt-4">
@@ -2957,55 +2967,84 @@ export const AdminPanel: React.FC = () => {
                     )}
 
                     {sfxStatus.configured && selectedAdminOrder.trackingNumber && (
-                      <button
-                        type="button"
-                        disabled={sfxSyncingTrack}
-                        onClick={async () => {
-                          setSfxSyncingTrack(true);
-                          try {
-                            const res = await trackShadowfaxAwb(selectedAdminOrder.trackingNumber);
-                            if (!res.success) {
-                              alert('Tracking Sync Failed: ' + (res.error || 'Could not fetch tracking'));
-                              return;
-                            }
-                            if (res.mappedStatus && res.mappedStatus !== selectedAdminOrder.orderStatus) {
-                              await adminUpdateOrderStatus(
-                                selectedAdminOrder.id,
-                                res.mappedStatus as any,
-                                `Synced from Shadowfax 360 (${res.rawStatus})`
-                              );
-                              useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, {
-                                orderStatus: res.mappedStatus as any,
-                                ...(res.mappedStatus === 'Delivered' ? { paymentStatus: 'Paid' } : {}),
-                              });
-                              setSelectedAdminOrder({
-                                ...selectedAdminOrder,
-                                orderStatus: res.mappedStatus,
-                                ...(res.mappedStatus === 'Delivered' ? { paymentStatus: 'Paid' } : {}),
-                              });
-                              if (selectedAdminOrder.customer?.email) {
-                                sendOrderStatusUpdateEmail({
-                                  orderId: selectedAdminOrder.order_id,
-                                  customerName: selectedAdminOrder.customer?.fullName || 'Customer',
-                                  customerEmail: selectedAdminOrder.customer.email,
-                                  status: res.mappedStatus,
-                                  courierName: selectedAdminOrder.courierName || 'Shadowfax',
-                                  trackingNumber: selectedAdminOrder.trackingNumber,
-                                });
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={sfxSyncingTrack}
+                          onClick={async () => {
+                            setSfxSyncingTrack(true);
+                            try {
+                              const res = await trackShadowfaxAwb(selectedAdminOrder.trackingNumber);
+                              if (!res.success) {
+                                alert('Tracking Sync Failed: ' + (res.error || 'Could not fetch tracking'));
+                                return;
                               }
-                              alert(`Synced from Shadowfax: ${res.rawStatus} → Updated to ${res.mappedStatus}`);
-                            } else {
-                              alert(`Shadowfax Live Status: ${res.rawStatus || 'In Progress'}`);
+                              if (res.mappedStatus && res.mappedStatus !== selectedAdminOrder.orderStatus) {
+                                await adminUpdateOrderStatus(
+                                  selectedAdminOrder.id,
+                                  res.mappedStatus as any,
+                                  `Synced from Shadowfax 360 (${res.rawStatus})`
+                                );
+                                useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, {
+                                  orderStatus: res.mappedStatus as any,
+                                  ...(res.mappedStatus === 'Delivered' ? { paymentStatus: 'Paid' } : {}),
+                                });
+                                setSelectedAdminOrder({
+                                  ...selectedAdminOrder,
+                                  orderStatus: res.mappedStatus,
+                                  ...(res.mappedStatus === 'Delivered' ? { paymentStatus: 'Paid' } : {}),
+                                });
+                                if (selectedAdminOrder.customer?.email) {
+                                  sendOrderStatusUpdateEmail({
+                                    orderId: selectedAdminOrder.order_id,
+                                    customerName: selectedAdminOrder.customer?.fullName || 'Customer',
+                                    customerEmail: selectedAdminOrder.customer.email,
+                                    status: res.mappedStatus,
+                                    courierName: selectedAdminOrder.courierName || 'Shadowfax',
+                                    trackingNumber: selectedAdminOrder.trackingNumber,
+                                  });
+                                }
+                                alert(`Synced from Shadowfax: ${res.rawStatus} → Updated to ${res.mappedStatus}`);
+                              } else {
+                                alert(`Shadowfax Live Status: ${res.rawStatus || 'In Progress'}`);
+                              }
+                            } finally {
+                              setSfxSyncingTrack(false);
                             }
-                          } finally {
-                            setSfxSyncingTrack(false);
-                          }
-                        }}
-                        className="bg-[#222] hover:bg-[#333] text-emerald-300 border border-emerald-500/30 px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${sfxSyncingTrack ? 'animate-spin' : ''}`} />
-                        <span>{sfxSyncingTrack ? 'Syncing...' : 'Sync Shadowfax Status'}</span>
-                      </button>
+                          }}
+                          className="bg-[#222] hover:bg-[#333] text-emerald-300 border border-emerald-500/30 px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${sfxSyncingTrack ? 'animate-spin' : ''}`} />
+                          <span>{sfxSyncingTrack ? 'Syncing...' : 'Sync Shadowfax Status'}</span>
+                        </button>
+
+                        {selectedAdminOrder.orderStatus !== 'Delivered' && selectedAdminOrder.orderStatus !== 'Cancelled' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!confirm(`Cancel Shadowfax shipment ${selectedAdminOrder.trackingNumber}?`)) return;
+                              const res = await cancelShadowfaxOrderApi(selectedAdminOrder.trackingNumber, 'Cancelled from JRC Admin Panel');
+                              if (!res.success) {
+                                alert('Shadowfax Cancel Failed: ' + (res.error || 'Unknown error'));
+                                return;
+                              }
+                              await adminUpdateOrderStatus(selectedAdminOrder.id, 'Cancelled', 'Cancelled in Shadowfax 360 by Admin');
+                              useStore.getState().updateOrderInStore(selectedAdminOrder.order_id, { orderStatus: 'Cancelled' });
+                              setSelectedAdminOrder({ ...selectedAdminOrder, orderStatus: 'Cancelled' });
+                              alert('Shadowfax shipment cancelled and order updated to Cancelled.');
+                            }}
+                            className="bg-red-500/10 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition"
+                          >
+                            Cancel Shadowfax
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {!sfxStatus.configured && (
+                      <span className="text-[10px] text-amber-300">
+                        Add SHADOWFAX_API_TOKEN in Vercel Env Vars for 1-click booking
+                      </span>
                     )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

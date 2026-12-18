@@ -146,10 +146,10 @@ export async function createShadowfaxForwardOrder(
     return { statusCode: 500, payload: { success: false, error: 'SHADOWFAX_API_TOKEN is not configured on the server.' } };
   }
 
-  const pickupPin = Number((warehouse.pickupPincode || '').replace(/\D/g, '').slice(0, 6));
-  const customerPin = Number((order.customer?.pincode || '').replace(/\D/g, '').slice(0, 6));
+  const pickupPinStr = (warehouse.pickupPincode || '').replace(/\D/g, '').slice(0, 6);
+  const customerPinStr = (order.customer?.pincode || '').replace(/\D/g, '').slice(0, 6);
 
-  if (!warehouse.pickupName?.trim() || !warehouse.pickupAddress?.trim() || !warehouse.pickupCity?.trim() || String(pickupPin).length !== 6) {
+  if (!warehouse.pickupName?.trim() || !warehouse.pickupAddress?.trim() || !warehouse.pickupCity?.trim() || pickupPinStr.length !== 6) {
     return {
       statusCode: 400,
       payload: {
@@ -159,9 +159,12 @@ export async function createShadowfaxForwardOrder(
     };
   }
 
-  if (String(customerPin).length !== 6) {
+  if (customerPinStr.length !== 6) {
     return { statusCode: 400, payload: { success: false, error: 'Customer delivery pincode must be a valid 6-digit number.' } };
   }
+
+  const pickupPin = Number(pickupPinStr);
+  const customerPin = Number(customerPinStr);
 
   const isCod = order.paymentMethod === 'COD';
   const weightKg = Number(warehouse.defaultWeightKg || 0.5);
@@ -367,6 +370,57 @@ export async function createShadowfaxReversePickup(
     };
   } catch (err: any) {
     return { statusCode: 500, payload: { success: false, error: err?.message || 'Shadowfax reverse pickup failed.' } };
+  }
+}
+
+export async function cancelShadowfaxOrder(
+  requestId: string,
+  cancelRemarks: string = 'Cancelled by seller via Admin Panel',
+  override?: Partial<ShadowfaxEnvConfig>
+) {
+  const cfg = getConfig(override);
+  if (!cfg.token) {
+    return { statusCode: 500, payload: { success: false, error: 'SHADOWFAX_API_TOKEN is not configured.' } };
+  }
+
+  const cleanId = requestId.trim();
+  if (!cleanId) {
+    return { statusCode: 400, payload: { success: false, error: 'AWB or Client Order ID is required to cancel.' } };
+  }
+
+  try {
+    const res = await fetch(`${cfg.baseUrl}/api/v3/clients/orders/cancel/`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Token ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        request_id: cleanId,
+        cancel_remarks: cancelRemarks,
+      }),
+    });
+
+    const data: any = await res.json();
+    const rootMsg = String(data?.message || '').toLowerCase();
+    if (!res.ok || rootMsg === 'failure') {
+      const errDetail =
+        data?.errors
+          ? (typeof data.errors === 'string' ? data.errors : JSON.stringify(data.errors))
+          : (data?.message || 'Shadowfax cancellation rejected.');
+      return { statusCode: 400, payload: { success: false, error: errDetail, raw: data } };
+    }
+
+    return {
+      statusCode: 200,
+      payload: {
+        success: true,
+        message: data?.message || 'Shadowfax shipment cancelled successfully.',
+        raw: data,
+      },
+    };
+  } catch (err: any) {
+    return { statusCode: 500, payload: { success: false, error: err?.message || 'Failed to cancel Shadowfax shipment.' } };
   }
 }
 
