@@ -60,33 +60,36 @@ export const ShippingPolicyPage: React.FC<ShippingPolicyPageProps> = ({ onBack }
           </div>
 
           <div className="space-y-4 pt-4 border-t border-gray-100">
-            <h3 className="font-cinzel font-bold text-base text-[#111]">SHIPPING LEDGER & PRIVILEGE TIMELINES</h3>
+            <h3 className="font-cinzel font-bold text-base text-[#111]">SHIPPING CHARGES &amp; DELIVERY TIMELINE</h3>
+            <p className="text-xs text-gray-600">
+              We offer both payment options! / இரண்டு விதமான பணம் செலுத்தும் வசதி உள்ளது!
+            </p>
             <table className="w-full text-left border-collapse text-xs border border-gray-200 rounded-xl overflow-hidden">
               <thead>
                 <tr className="bg-gray-100 text-gray-800 font-bold font-cinzel">
-                  <th className="p-3.5">Shipping Method</th>
-                  <th className="p-3.5">Estimated Deliver Date</th>
-                  <th className="p-3.5">Order Threshold</th>
-                  <th className="p-3.5 text-right">Fee Ledger</th>
+                  <th className="p-3.5">Payment Option</th>
+                  <th className="p-3.5">Delivery Time</th>
+                  <th className="p-3.5">Notes</th>
+                  <th className="p-3.5 text-right">Shipping Charges</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                <tr>
-                  <td className="p-3.5 font-bold">Priority Insured Concierge Courier</td>
-                  <td className="p-3.5">3 – 5 Business Days</td>
-                  <td className="p-3.5">Orders Under ₹15,000</td>
-                  <td className="p-3.5 font-mono text-right font-bold">₹499</td>
-                </tr>
                 <tr className="bg-emerald-50/40">
-                  <td className="p-3.5 font-bold text-emerald-900">Complimentary VIP Royal Shipment</td>
-                  <td className="p-3.5 text-emerald-900">2 – 4 Business Days</td>
-                  <td className="p-3.5 text-emerald-900 font-bold">Orders Above ₹15,000</td>
-                  <td className="p-3.5 font-mono text-right font-black text-emerald-700">FREE</td>
+                  <td className="p-3.5 font-bold text-emerald-900">Prepaid (முன்கூட்டியே பணம் செலுத்தும் முறை — Razorpay)</td>
+                  <td className="p-3.5 text-emerald-900 font-bold">2 to 3 Days (2 முதல் 3 நாட்கள்)</td>
+                  <td className="p-3.5 text-emerald-900">Cards, UPI, NetBanking &amp; Wallets</td>
+                  <td className="p-3.5 font-mono text-right font-black text-emerald-700">₹60</td>
+                </tr>
+                <tr>
+                  <td className="p-3.5 font-bold">Cash on Delivery (COD — பொருள் பெற்றபோது பணம் செலுத்தும் முறை)</td>
+                  <td className="p-3.5 font-bold">4 to 5 Days (4 முதல் 5 நாட்கள்)</td>
+                  <td className="p-3.5">Pay when order arrives</td>
+                  <td className="p-3.5 font-mono text-right font-bold">₹90</td>
                 </tr>
                 <tr>
                   <td className="p-3.5 font-bold">International Wholesale Charter (B2B)</td>
                   <td className="p-3.5">5 – 8 Business Days</td>
-                  <td className="p-3.5">Global Escrow Portals</td>
+                  <td className="p-3.5">Bulk / Showroom Orders</td>
                   <td className="p-3.5 font-mono text-right font-bold">B2B Actuals</td>
                 </tr>
               </tbody>
@@ -94,9 +97,9 @@ export const ShippingPolicyPage: React.FC<ShippingPolicyPageProps> = ({ onBack }
           </div>
 
           <div className="space-y-3 pt-6 border-t border-gray-100">
-            <h3 className="font-cinzel font-bold text-base text-[#111]">DOORSTEP VERIFICATION & SECURITY OTP</h3>
+            <h3 className="font-cinzel font-bold text-base text-[#111]">IMPORTANT NOTE — PARCEL OPENING VIDEO MANDATORY</h3>
             <p>
-              To maintain uncompromised authentication standards and safeguard your high-value silhouettes, our authorized delivery executives will request a highly secure delivery verification signature or PINcode upon arrival. Please inspect the custom tamper-evident security tape before accepting your consignment.
+              Product exchange is available within <strong>7 days</strong> of delivery. To claim any product-related concern, a continuous, clear <strong>parcel opening (unboxing) video is mandatory</strong> while opening your parcel (பார்சலை திறக்கும் போது, இடையின்றி தெளிவான வீடியோவை பதிவுசெய்யவும்).
             </p>
           </div>
 

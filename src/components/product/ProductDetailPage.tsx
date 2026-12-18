@@ -493,9 +493,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 )}
 
                 {activeTab === 'shipping' && (
-                  <div className="space-y-2">
-                    <p className="font-bold text-gray-800">✔ Premium Doorstep Delivery across India within 3-5 business days.</p>
-                    <p>✔ Comprehensive 100% Automated Return Module accessible in Customer Dashboard. Pickup coordinated via insured couriers.</p>
+                  <div className="space-y-2.5">
+                    <p className="font-bold text-gray-800">✔ Prepaid (Online Payment): Shipping ₹60 • Delivery in 2 to 3 Days.</p>
+                    <p className="font-bold text-gray-800">✔ Cash on Delivery (COD): Shipping ₹90 • Delivery in 4 to 5 Days.</p>
+                    <p>✔ <strong>7-Day Exchange Policy:</strong> Product exchange is available within 7 days of delivery.</p>
+                    <p className="text-red-700 font-semibold">⚠ <strong>Important Note:</strong> Continuous, clear parcel opening (unboxing) video is mandatory to claim any product-related concern.</p>
                   </div>
                 )}
               </div>

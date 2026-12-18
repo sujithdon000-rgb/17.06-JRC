@@ -728,6 +728,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onSelectProduct, o
                 </button>
               </div>
 
+              <div className="bg-red-50 border border-red-200 rounded-2xl p-3.5 text-[11px] text-red-900 space-y-1">
+                <p className="font-bold text-red-800">⚠ IMPORTANT NOTE: Parcel Opening Video Mandatory</p>
+                <p>Product exchange is available within <strong>7 days</strong> of delivery. A continuous, clear parcel opening (unboxing) video is mandatory to claim any product-related concern.</p>
+              </div>
+
               <form onSubmit={handleCreateReturn} className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase">Select Masterpiece Item *</label>

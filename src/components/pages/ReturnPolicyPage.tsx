@@ -37,11 +37,23 @@ export const ReturnPolicyPage: React.FC<ReturnPolicyPageProps> = ({ onBack, onNa
           <div className="flex items-start gap-4 bg-gray-50 p-6 rounded-2xl border border-gray-200/80">
             <RotateCcw className="w-8 h-8 text-[#D4AF37] shrink-0 mt-1" />
             <div>
-              <h3 className="font-cinzel font-bold text-base text-[#111]">THE 7-DAY HEIRLOOM PRIVILEGE WINDOW</h3>
+              <h3 className="font-cinzel font-bold text-base text-[#111]">PRODUCT EXCHANGE POLICY — WITHIN 7 DAYS OF DELIVERY</h3>
               <p className="mt-2 text-xs text-gray-600">
-                At JEEV RUTHI COLLECTION, every pure silk masterpiece and children’s ceremonial garment is meticulously inspected prior to dispatch. If your bespoke requirements have sizing or palette discrepancies, we provide an uncompromised 7-Day return and exchange privilege from the exact timestamp of parcel delivery.
+                Product exchange is available within <strong>7 days</strong> of delivery. (பொருள் டெலிவரி செய்யப்பட்ட <strong>7 நாட்களுக்குள்</strong> மாற்றிக்கொள்ளும் வசதி உள்ளது.)
               </p>
             </div>
+          </div>
+
+          <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-6 space-y-2">
+            <h3 className="font-cinzel font-bold text-sm text-red-800 uppercase tracking-wider">
+              IMPORTANT NOTE / முக்கிய குறிப்பு — PARCEL OPENING VIDEO MANDATORY
+            </h3>
+            <p className="text-xs text-red-900 font-semibold">
+              Parcel opening video is mandatory to claim any product-related concern. Please make sure to record a continuous, clear opening video while opening your parcel.
+            </p>
+            <p className="text-xs text-red-800">
+              பார்சல் திறக்கும் (Unboxing) வீடியோ பதிவேற்றம் கட்டாயம். அப்போதுதான் பொருள் தொடர்பான எந்தவொரு புகாரையும் (Concern) பரிசீலிக்க முடியும். பார்சலை திறக்கும் போது, இடையின்றி தெளிவான வீடியோவை பதிவுசெய்யவும்.
+            </p>
           </div>
 
           <div className="space-y-4">

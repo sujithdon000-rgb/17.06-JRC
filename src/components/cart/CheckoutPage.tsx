@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle, ShieldCheck, CreditCard, Banknote,
   ArrowRight, ShoppingBag, Sparkles, Lock,
-  AlertCircle, RefreshCw
+  AlertCircle, RefreshCw, Truck, Video, RotateCcw
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useStore } from '../../store/useStore';
@@ -87,7 +87,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     finalTotal += offerSum;
   });
 
-  let shippingFee = finalTotal > 0 ? 50 : 0;
+  let shippingFee = finalTotal > 0 ? (paymentMethod === 'COD' ? 90 : 60) : 0;
   cart.forEach(item => {
     shippingFee += (item.product.shipping_fee || 0) * item.quantity;
   });
@@ -424,24 +424,47 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {([
-                  { value: 'Razorpay', label: 'Razorpay (Card / UPI)', icon: <CreditCard className="w-5 h-5" />, desc: 'Cards, UPI, NetBanking & Wallets' },
-                  { value: 'COD', label: 'Cash on Delivery', icon: <Banknote className="w-5 h-5" />, desc: 'Pay when order arrives' },
-                ] as const).map(({ value, label, icon, desc }) => (
+                  {
+                    value: 'Razorpay',
+                    label: 'Prepaid — Razorpay (Card / UPI)',
+                    icon: <CreditCard className="w-5 h-5" />,
+                    desc: 'Cards, UPI, NetBanking & Wallets',
+                    shippingText: 'Shipping: ₹60 • Delivery: 2 to 3 Days',
+                    badge: 'Faster & Lower Shipping',
+                  },
+                  {
+                    value: 'COD',
+                    label: 'Cash on Delivery (COD)',
+                    icon: <Banknote className="w-5 h-5" />,
+                    desc: 'Pay when order arrives',
+                    shippingText: 'Shipping: ₹90 • Delivery: 4 to 5 Days',
+                    badge: null,
+                  },
+                ] as const).map(({ value, label, icon, desc, shippingText, badge }) => (
                   <button
                     key={value}
                     type="button"
                     onClick={() => setPaymentMethod(value)}
-                    className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                    className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
                       paymentMethod === value
                         ? 'border-[#D4AF37] bg-amber-50 shadow-md'
                         : 'border-gray-200 hover:border-amber-300'
                     }`}
                   >
+                    {badge && (
+                      <span className="inline-block mb-2 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        {badge}
+                      </span>
+                    )}
                     <div className={`mb-2 ${paymentMethod === value ? 'text-[#D4AF37]' : 'text-gray-500'}`}>
                       {icon}
                     </div>
                     <div className="font-bold text-xs text-[#111]">{label}</div>
                     <div className="text-[10px] text-gray-500 mt-0.5">{desc}</div>
+                    <div className="text-[10px] font-bold text-[#111] mt-2 pt-2 border-t border-gray-200/70 flex items-center gap-1">
+                      <Truck className="w-3 h-3 text-[#D4AF37] shrink-0" />
+                      <span>{shippingText}</span>
+                    </div>
                   </button>
                 ))}
               </div>
@@ -493,6 +516,28 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 onChange={e => setOrderNotes(e.target.value)}
                 className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl text-sm focus:outline-none focus:border-[#D4AF37] focus:bg-white transition resize-none"
               />
+            </div>
+
+            {/* Store Exchange & Mandatory Unboxing Video Notice */}
+            <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-5 space-y-3 text-xs">
+              <div className="flex items-start gap-2.5 text-gray-800">
+                <RotateCcw className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold text-[#111] block">Product Exchange Policy (7 Days):</span>
+                  <span className="text-[11px] text-gray-600">
+                    Product exchange is available within <strong>7 days</strong> of delivery.
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5 text-gray-800 pt-2 border-t border-amber-200/70">
+                <Video className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold text-red-700 block">Important Note — Unboxing Video Mandatory:</span>
+                  <span className="text-[11px] text-gray-700">
+                    Parcel opening video is mandatory to claim any product-related concern. Please record a continuous, clear opening video while opening your parcel.
+                  </span>
+                </div>
+              </div>
             </div>
 
             {error && (
@@ -570,7 +615,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span>−₹{totalDiscount.toLocaleString('en-IN')}</span>
               </div>
               <div className="flex justify-between text-gray-500">
-                <span>Shipping</span>
+                <span>
+                  Shipping ({paymentMethod === 'COD' ? 'COD • 4–5 Days' : 'Prepaid • 2–3 Days'})
+                </span>
                 <span className={shippingFee === 0 ? 'text-emerald-600 font-bold' : ''}>
                   {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
                 </span>

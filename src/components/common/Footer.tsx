@@ -28,9 +28,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center mb-4 group-hover:scale-110 transition duration-300">
               <Truck className="w-6 h-6" />
             </div>
-            <h4 className="text-white font-cinzel font-bold tracking-wider text-base mb-2">IMPECCABLE DELIVERY</h4>
+            <h4 className="text-white font-cinzel font-bold tracking-wider text-base mb-2">FAST PREPAID &amp; COD DELIVERY</h4>
             <p className="text-xs text-gray-400 leading-relaxed max-w-xs">
-              Fully insured bespoke premium shipping directly from our royal handloom archives to your doorstep.
+              Prepaid (Razorpay): ₹60 shipping • 2 to 3 Days delivery. Cash on Delivery (COD): ₹90 shipping • 4 to 5 Days delivery.
             </p>
           </div>
 
@@ -38,9 +38,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center mb-4 group-hover:scale-110 transition duration-300">
               <RotateCcw className="w-6 h-6" />
             </div>
-            <h4 className="text-white font-cinzel font-bold tracking-wider text-base mb-2">SEAMLESS RETURNS</h4>
+            <h4 className="text-white font-cinzel font-bold tracking-wider text-base mb-2">7-DAY EXCHANGE POLICY</h4>
             <p className="text-xs text-gray-400 leading-relaxed max-w-xs">
-              Dedicated 100% automated Return Module. Upload images and receive concierge pickup.
+              Product exchange available within 7 days of delivery. Continuous parcel opening (unboxing) video is mandatory for any concern.
             </p>
           </div>
 
@@ -48,9 +48,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center mb-4 group-hover:scale-110 transition duration-300">
               <ShieldCheck className="w-6 h-6" />
             </div>
-            <h4 className="text-white font-cinzel font-bold tracking-wider text-base mb-2">PURITY ASSURANCE</h4>
+            <h4 className="text-white font-cinzel font-bold tracking-wider text-base mb-2">PREPAID &amp; COD AVAILABLE</h4>
             <p className="text-xs text-gray-400 leading-relaxed max-w-xs">
-              Every silk weave and gilded motif is certified for authentic real zari purity and heirloom excellence.
+              Secure online Prepaid checkout via Razorpay (Cards, UPI, NetBanking) and Cash on Delivery across India.
             </p>
           </div>
         </div>
@@ -269,7 +269,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           </div>
           <div className="flex items-center gap-6">
             <span className="hover:text-gray-400 cursor-pointer">SSL 256-Bit Encrypted</span>
-            <span className="hover:text-gray-400 cursor-pointer">UPI / Razorpay Certified</span>
+            <span className="hover:text-gray-400 cursor-pointer">Razorpay &amp; COD Certified</span>
             <span className="hover:text-gray-400 cursor-pointer">Vercel 60FPS Enabled</span>
           </div>
         </div>

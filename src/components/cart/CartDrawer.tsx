@@ -26,7 +26,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose, onNavig
     finalTotal += itemOfferTotal;
   });
 
-  let shippingFee = finalTotal > 0 ? 50 : 0;
+  let shippingFee = finalTotal > 0 ? 60 : 0;
   cart.forEach(item => {
     shippingFee += (item.product.shipping_fee || 0) * item.quantity;
   });
@@ -160,7 +160,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose, onNavig
                 </div>
 
                 <div className="flex justify-between text-gray-600">
-                  <span>Insured Bespoke Shipping:</span>
+                  <span>Shipping (Prepaid ₹60 • COD ₹90):</span>
                   <span className="font-mono font-bold">
                     {shippingFee === 0 ? <strong className="text-emerald-600">FREE</strong> : `₹${shippingFee}`}
                   </span>
